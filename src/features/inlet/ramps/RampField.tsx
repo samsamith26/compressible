@@ -68,7 +68,7 @@ export function RampField({
       shocks={g.shocks.map((s) => ({ index: s.index, from: s.from, to: s.to }))}
       clipX={g.conflict === null ? null : g.conflict.at.x}
       conflictAt={g.conflict === null ? null : g.conflict.at}
-      stop={g.detachedCorner === null ? null : { at: g.detachedCorner, text: stopKind === 'subsonic' ? 'subsonic' : 'detached' }}
+      stop={g.detachedCorner === null ? null : { at: g.detachedCorner, text: stopKind === 'subsonic' ? 'subsonic' : 'detached', side: 'above' }}
       property={property}
       domain={domain}
       selected={selected}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { heightFromPointer, lengthFromPointer, nudgeReflect, reflectGeometry, thetaFromPointer, type ReflectGeometry } from '../geometry'
 import { solveReflect, type ReflectInput } from '../model'
+import { FRAME_TOP } from '@/features/inlet/shared/types'
 
 function geometry(input: Partial<ReflectInput>): ReflectGeometry {
   const r = solveReflect({ m1: 3, thetaDeg: 10, height: 1, length: 5, ...input }, 1.4)
@@ -11,7 +12,7 @@ function geometry(input: Partial<ReflectInput>): ReflectGeometry {
 function inside(g: ReflectGeometry): boolean {
   const eps = 1e-9
   return g.regions.every((r) =>
-    r.polygon.every((p) => p.x >= g.bounds.x0 - eps && p.x <= g.bounds.x1 + eps && p.y >= -eps && p.y <= g.bounds.y1 + eps),
+    r.polygon.every((p) => p.x >= g.bounds.x0 - eps && p.x <= g.bounds.x1 + eps && p.y >= -eps && (p.y <= g.bounds.y1 + eps || p.y === FRAME_TOP)),
   )
 }
 
@@ -19,7 +20,8 @@ describe('reflectGeometry: default', () => {
   const g = geometry({})
 
   it('draws the ramp from the lead-in and the cowl from x = 0 to the channel end', () => {
-    expect(g.bounds).toEqual({ x0: -0.3, x1: 5, y1: 1.15 })
+    // The drawing's top is the cowl underside; the cowl's thickness is a band of the frame.
+    expect(g.bounds).toEqual({ x0: -0.3, x1: 5, y1: 1 })
     expect(g.lowerWall).toEqual([{ x: -0.3, y: 0 }, { x: 0, y: 0 }, { x: 5, y: expect.closeTo(5 * Math.tan(Math.PI / 18), 12) }])
     expect(g.upperWall).toEqual([{ x: 0, y: 1 }, { x: 5, y: 1 }])
   })
@@ -30,6 +32,18 @@ describe('reflectGeometry: default', () => {
     expect(inside(g)).toBe(true)
   })
 
+  it('fills the free stream ahead of the lip to the top of the frame', () => {
+    const r1 = g.regions[0]!
+    expect(r1.polygon).toContainEqual({ x: -0.3, y: FRAME_TOP })
+    expect(r1.polygon).toContainEqual({ x: 0, y: 1 })
+    expect(r1.polygon).toContainEqual({ x: 5, y: FRAME_TOP })
+    expect(Number.isFinite(r1.label.y)).toBe(true)
+    expect(r1.label.y).toBeLessThan(1)
+    // Ahead of shock 1 (which runs from the leading edge to its first.to on the cowl), not on it.
+    const first = g.shocks[0]!
+    expect(r1.label.x).toBeLessThan((r1.label.y / first.to.y) * first.to.x - 0.2)
+  })
+
   it('labels each shock with its angle to the wall it leaves', () => {
     expect(g.shocks.map((s) => s.label)).toEqual(['17.4° to ramp', '21.8° to cowl', '27.6° to ramp', '36.4° to cowl'])
   })
@@ -37,6 +51,15 @@ describe('reflectGeometry: default', () => {
   it('marks the failed reflection', () => {
     expect(g.stop?.text).toBe('Mach reflection (not modeled)')
     expect(g.stop?.at.x).toBeCloseTo(4.056, 3)
+    // On the ramp, the marker rises into the duct.
+    expect(g.stop?.side).toBe('above')
+  })
+
+  it('points a cowl-side failure marker down into the duct', () => {
+    const g = geometry({ m1: 3, thetaDeg: 12 })
+    expect(g.stop?.at.y).toBe(1)
+    expect(g.stop?.side).toBe('below')
+    expect(g.stop?.gap).toBeCloseTo(1 - g.stop!.at.x * Math.tan((12 * Math.PI) / 180), 12)
   })
 })
 
@@ -63,7 +86,8 @@ describe('reflectGeometry: other cases', () => {
     const g = geometry({ m1: 1.5, thetaDeg: 15 })
     expect(g.regions).toHaveLength(1)
     expect(g.shocks).toHaveLength(0)
-    expect(g.stop).toEqual({ at: { x: 0, y: 0 }, text: 'bow shock' })
+    expect(g.stop).toEqual({ at: { x: 0, y: 0 }, text: 'bow shock', side: 'above', gap: 1 })
+    expect(g.regions[0]!.polygon).toContainEqual({ x: -0.3, y: FRAME_TOP })
   })
 
   it('handles a shock that leaves before reaching the cowl', () => {

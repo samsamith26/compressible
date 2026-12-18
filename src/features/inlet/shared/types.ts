@@ -8,6 +8,12 @@ export interface Pt {
   readonly y: number
 }
 
+/**
+ * A polygon vertex at this height is drawn on the top edge of the frame, wherever that falls in
+ * model units (it depends on the drawing's pixel size): open flow reaching the top of the picture.
+ */
+export const FRAME_TOP = Number.POSITIVE_INFINITY
+
 export interface Region {
   /** 1-based. Region 1 is the freestream; region i+1 lies behind shock i. */
   readonly index: number

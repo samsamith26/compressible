@@ -5,8 +5,11 @@ import { cn } from '@/lib/cn'
 import { fieldFrame, type Frame } from './frame'
 import { regionRows } from './labels'
 import { RegionTooltip } from './RegionTooltip'
+import { stopMarker, type FieldStop } from './stopMarker'
 import { labelInk, shadeColor, shadeValue } from './shade'
 import type { Chain, Pt, RegionShape, ShadeProperty } from './types'
+
+export type { FieldStop } from './stopMarker'
 
 /**
  * Where a shock's angle label goes: a quarter of the way along it, offset to its upstream side
@@ -22,6 +25,26 @@ function labelSpot(x1: number, y1: number, x2: number, y2: number, minX: number)
   return { x: Math.max(minX, x1 + dx * len * 0.25 + left.x * 8), y: y1 + dy * len * 0.25 + left.y * 8 }
 }
 
+/**
+ * The cowl as a solid in pixels, one band thick (flush with the top edge at rest; while a drag has the
+ * scale frozen, it keeps its thickness and open flow shows above it), with the lip bevelled so it
+ * reads as a sharp leading edge in open flow.
+ */
+function cowlBody(wall: readonly Pt[], f: Frame): string | null {
+  const first = wall[0]
+  const last = wall[wall.length - 1]
+  if (first === undefined || last === undefined) return null
+  const lipX = f.toX(first.x)
+  const band = Math.min(f.ceiling, Math.max(f.toY(first.y), 0))
+  const bevelEnd = Math.min(lipX + 1.6 * band, f.toX(last.x))
+  const pts: Pt[] = [
+    ...wall.map((p) => ({ x: f.toX(p.x), y: f.toY(p.y) })),
+    { x: f.toX(last.x), y: f.toY(last.y) - band },
+    { x: bevelEnd, y: f.toY(first.y) - band },
+  ]
+  return `M${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('L')}Z`
+}
+
 export interface FieldShock {
   /** 1-based shock index. */
   readonly index: number
@@ -31,18 +54,15 @@ export interface FieldShock {
   readonly label?: string
 }
 
-/** Where the chain stopped, with a short label (the full explanation is a notice outside the drawing). */
-export interface FieldStop {
-  readonly at: Pt
-  readonly text: string
-}
-
 interface InletFieldProps {
   readonly label: string
   readonly bounds: { readonly x0: number; readonly x1: number; readonly y1: number }
   /** Lower wall polyline from the lead-in to the end; the solid is filled below it. */
   readonly lowerWall: readonly Pt[]
-  /** Upper wall (cowl) polyline; the solid is filled above it to the top. */
+  /**
+   * Upper wall (cowl) polyline. The drawing then gets a top band as thick as the floor's, and the
+   * cowl fills it from this line to the top edge, with a bevelled lip at its first point.
+   */
   readonly upperWall?: readonly Pt[]
   readonly regions: readonly RegionShape[]
   readonly chain: Chain
@@ -100,7 +120,7 @@ export function InletField({
   const [hovered, setHovered] = useState<number | null>(null)
   const [focused, setFocused] = useState<number | null>(null)
   const [pinned, setPinned] = useState<number | null>(null)
-  const f = fieldFrame(frozenBounds ?? bounds, available, maxHeight)
+  const f = fieldFrame(frozenBounds ?? bounds, available, maxHeight, upperWall !== undefined)
 
   const P = (p: Pt) => `${f.toX(p.x).toFixed(1)},${f.toY(p.y).toFixed(1)}`
   const path = (pts: readonly Pt[]) => `M${pts.map(P).join('L')}Z`
@@ -114,19 +134,14 @@ export function InletField({
   // On narrow drawings there is no room for angle labels on the shocks; they're listed below instead.
   const compact = f.width < 560
   const labelled = shocks.filter((sh) => sh.label !== undefined)
-  const top = f.toModel(0, 0).y
   const first = lowerWall[0]
   const last = lowerWall[lowerWall.length - 1]
   const lowerBody =
     first === undefined || last === undefined
       ? []
       : [...lowerWall, { x: last.x, y: floor }, { x: first.x, y: floor }]
-  const cowlFirst = upperWall?.[0]
-  const cowlLast = upperWall?.[upperWall.length - 1]
-  const upperBody =
-    upperWall === undefined || cowlFirst === undefined || cowlLast === undefined
-      ? null
-      : [...upperWall, { x: cowlLast.x, y: top }, { x: cowlFirst.x, y: top }]
+  const upperBody = upperWall === undefined ? null : cowlBody(upperWall, f)
+  const marker = stop === null ? null : stopMarker(stop, f)
 
   function togglePin(index: number) {
     setPinned((p) => (p === index ? null : index))
@@ -199,7 +214,7 @@ export function InletField({
           <path d={path(lowerBody)} fill="var(--rule)" stroke="var(--muted)" strokeWidth={1} aria-hidden="true" />
         )}
         {upperBody === null ? null : (
-          <path d={path(upperBody)} fill="var(--rule)" stroke="var(--muted)" strokeWidth={1} aria-hidden="true" />
+          <path d={upperBody} fill="var(--rule)" stroke="var(--muted)" strokeWidth={1} aria-hidden="true" />
         )}
 
         <g clipPath={`url(#${clip})`} aria-hidden="true">
@@ -267,22 +282,19 @@ export function InletField({
           <circle cx={f.toX(conflictAt.x)} cy={f.toY(conflictAt.y)} r={6} fill="none" stroke="var(--danger)" strokeWidth={2} aria-hidden="true" />
         )}
 
-        {stop === null ? null : (
+        {marker === null ? null : (
           <g aria-hidden="true">
-            <path
-              d={`M${f.toX(stop.at.x) - 10},${f.toY(stop.at.y)} q-12,-28 4,-56`}
-              fill="none"
-              stroke="var(--down)"
-              strokeWidth={2}
-              strokeDasharray="4 3"
-            />
+            <path d={marker.d} fill="none" stroke="var(--down)" strokeWidth={2} strokeDasharray="4 3" />
             <text
-              x={f.toX(stop.at.x) > f.width * 0.6 ? Math.min(f.toX(stop.at.x) + 4, f.width - 2) : Math.max(f.toX(stop.at.x) - 14, 2)}
-              y={Math.max(f.toY(stop.at.y) - 62, 12)}
-              textAnchor={f.toX(stop.at.x) > f.width * 0.6 ? 'end' : 'start'}
+              x={marker.text.x}
+              y={marker.text.y}
+              textAnchor={marker.text.anchor}
               className="fill-down text-[11px]"
+              stroke="var(--panel)"
+              strokeWidth={3}
+              paintOrder="stroke"
             >
-              {stop.text}
+              {stop?.text}
             </text>
           </g>
         )}

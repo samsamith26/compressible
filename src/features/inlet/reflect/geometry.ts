@@ -4,8 +4,9 @@
  * θ, H and L handles.
  */
 
-import type { FieldShock, FieldStop } from '@/features/inlet/shared/InletField'
-import type { Pt, RegionShape } from '@/features/inlet/shared/types'
+import type { FieldShock } from '@/features/inlet/shared/InletField'
+import type { FieldStop } from '@/features/inlet/shared/stopMarker'
+import { FRAME_TOP, type Pt, type RegionShape } from '@/features/inlet/shared/types'
 import type { ReflectSolution } from './model'
 
 export interface ReflectGeometry {
@@ -44,11 +45,14 @@ export function reflectGeometry(s: ReflectSolution): ReflectGeometry {
 
   const polygons: Pt[][] = []
   const first = s.shocks[0]
-  // Region 1: the lead-in and the wedge ahead of the first shock.
+  // Region 1: the free stream, from the lead-in up to the top of the frame ahead of the lip, and the
+  // wedge inside the duct ahead of the first shock. It also covers everything above the cowl's
+  // underside (the cowl is drawn over it), so open flow fills whatever the cowl's band doesn't.
+  const open: Pt[] = [cowlStart, cowlEnd, { x: x1, y: FRAME_TOP }, { x: x0, y: FRAME_TOP }]
   polygons.push(
     first === undefined
-      ? [{ x: x0, y: 0 }, lead, rampEnd, cowlEnd, cowlStart, { x: x0, y: H }]
-      : [{ x: x0, y: 0 }, lead, first.to, ...(exited && n === 1 ? [cowlEnd] : []), cowlStart, { x: x0, y: H }],
+      ? [{ x: x0, y: 0 }, lead, rampEnd, cowlEnd, ...open]
+      : [{ x: x0, y: 0 }, lead, first.to, ...(exited && n === 1 ? [cowlEnd] : []), ...open],
   )
   // Region k+1: between shock k and shock k+1 (a triangle on the walls, or cut by the channel end).
   for (let k = 1; k < n; k++) {
@@ -63,20 +67,29 @@ export function reflectGeometry(s: ReflectSolution): ReflectGeometry {
     polygons.push(exited ? [last.from, last.to, endOf(last.fromWall)] : [last.from, last.to, endOf(other(last.fromWall)), endOf(last.fromWall)])
   }
 
+  // Region 1's label goes in the part of it inside the drawing's model box: the lead-in and the wedge
+  // ahead of the first shock, not the open flow over the cowl.
+  const firstLabel = centroid([{ x: x0, y: 0 }, lead, first?.to ?? rampEnd, cowlStart, { x: x0, y: H }])
   const regions = s.chain.regions.flatMap((r, i) => {
     const polygon = polygons[i]
-    return polygon === undefined ? [] : [{ index: r.index, polygon, label: centroid(polygon) }]
+    return polygon === undefined ? [] : [{ index: r.index, polygon, label: i === 0 ? firstLabel : centroid(polygon) }]
   })
+  const gapAt = (x: number) => H - x * tan
 
   const stop: FieldStop | null =
     s.stop.kind === 'machReflection' || s.stop.kind === 'subsonic'
-      ? { at: s.stop.at, text: STOP_TEXT[s.stop.kind] }
+      ? {
+          at: s.stop.at,
+          text: STOP_TEXT[s.stop.kind],
+          side: s.stop.at.y >= H * (1 - 1e-9) ? 'below' : 'above',
+          gap: gapAt(s.stop.at.x),
+        }
       : s.stop.kind === 'leadingEdge'
-        ? { at: lead, text: STOP_TEXT.leadingEdge }
+        ? { at: lead, text: STOP_TEXT.leadingEdge, side: 'above', gap: H }
         : null
 
   return {
-    bounds: { x0, x1, y1: 1.15 * H },
+    bounds: { x0, x1, y1: H },
     lowerWall: [{ x: x0, y: 0 }, lead, rampEnd],
     upperWall: [cowlStart, cowlEnd],
     regions,
