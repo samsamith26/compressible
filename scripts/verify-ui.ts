@@ -16,7 +16,14 @@ const VIEWPORTS = [
   { name: 'mobile', width: 375, height: 812 },
 ] as const
 const SCHEMES = ['light', 'dark'] as const
-const CALCS = ['isentropic', 'normal', 'oblique'] as const
+/** Each calculator (and the inlet's second mode) checked at every width and theme. */
+const PAGES = [
+  { name: 'isentropic', path: '/?calc=isentropic' },
+  { name: 'normal', path: '/?calc=normal' },
+  { name: 'oblique', path: '/?calc=oblique' },
+  { name: 'inlet', path: '/?calc=inlet' },
+  { name: 'inlet-reflect', path: '/?calc=inlet&in.mode=reflect' },
+] as const
 
 let failures = 0
 function check(ok: boolean, what: string): void {
@@ -45,11 +52,24 @@ async function layoutChecks(browser: Browser, base: string): Promise<void> {
   console.log('Layout, theme and console errors')
   for (const vp of VIEWPORTS) {
     for (const scheme of SCHEMES) {
-      for (const calc of CALCS) {
-        const { page, errors } = await openPage(browser, base, `/?calc=${calc}`, vp.width, scheme)
+      for (const { name: calc, path } of PAGES) {
+        const { page, errors } = await openPage(browser, base, path, vp.width, scheme)
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
         const dark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
         check(overflow <= 0, `${calc} ${vp.name} ${scheme}: no horizontal scroll (${overflow}px)`)
+        const hiddenTabs = await page.evaluate(() =>
+          [...document.querySelectorAll('[role="tab"]')]
+            .filter((t) => {
+              // The tab strip clips its overflow, so compare against the strip's visible box.
+              const list = t.closest('[role="tablist"]')?.getBoundingClientRect()
+              const r = t.getBoundingClientRect()
+              const left = Math.max(0, list?.left ?? 0)
+              const right = Math.min(window.innerWidth, list?.right ?? window.innerWidth)
+              return r.left < left - 0.5 || r.right > right + 0.5
+            })
+            .map((t) => t.textContent ?? ''),
+        )
+        check(hiddenTabs.length === 0, `${calc} ${vp.name} ${scheme}: every calculator tab is on screen ${hiddenTabs.join(', ')}`)
         check(dark === (scheme === 'dark'), `${calc} ${vp.name} ${scheme}: follows system theme`)
         check(errors.length === 0, `${calc} ${vp.name} ${scheme}: no console errors ${errors.join('; ')}`)
         await page.screenshot({ path: join(OUT, `${calc}-${vp.name}-${scheme}.png`), fullPage: true })
@@ -136,6 +156,223 @@ async function behaviourChecks(browser: Browser, base: string): Promise<void> {
   await p.close()
 }
 
+async function regionCell(page: Page, region: number, column: number): Promise<string> {
+  const row = page.getByRole('table', { name: 'Regions' }).getByRole('row').nth(region)
+  return (await row.getByRole('cell').nth(column).innerText()).trim()
+}
+
+/** The wall body's thickness in pixels (PAD + BODY in src/features/inlet/shared/frame.ts). */
+const WALL_BAND = 36
+
+/**
+ * The cowl drawn as a lip in open flow: region 1 fills the drawing's top-left corner and the space
+ * just above-left of the lip (no notch, no clipped free stream), and the cowl starts at the lip.
+ * At rest it is one wall band thick with its top edge on the drawing's top edge. Mid-drag (the scale
+ * frozen) a lowered cowl keeps the full band with open flow above; a raised one stays flush and
+ * thins to no less than 8 px.
+ */
+async function cowlGeometry(page: Page, state: 'rest' | 'raised' | 'lowered'): Promise<{ ok: boolean; detail: string }> {
+  return page.evaluate(
+    ({ state, band }) => {
+      const svg = document.querySelector('svg[aria-label="Reflecting-shock flow field"]')
+      // elementFromPoint only sees the viewport; scroll only if needed, so a drag in progress isn't disturbed.
+      const r = svg?.getBoundingClientRect()
+      if (r !== undefined && (r.top < 0 || r.bottom > window.innerHeight)) svg?.scrollIntoView({ block: 'center' })
+      const cowl = svg?.querySelector('[data-wall="cowl"]')
+      const lower = svg?.querySelector('[data-wall="lower"]')
+      const lip = svg?.querySelector('[aria-label="Cowl height handle"]')
+      if (!(svg instanceof SVGSVGElement) || !(cowl instanceof SVGGraphicsElement) || !(lower instanceof SVGGraphicsElement) || !(lip instanceof SVGCircleElement)) {
+        return { ok: false, detail: 'drawing not found' }
+      }
+      const box = svg.getBoundingClientRect()
+      const c = cowl.getBBox()
+      const left = lower.getBBox().x
+      const lipX = lip.cx.baseVal.value
+      const lipY = lip.cy.baseVal.value
+      // No helper functions in here: tsx's name-keeping wrapper (__name) doesn't exist in the page.
+      const corner = document.elementFromPoint(box.left + left + 3, box.top + 3)?.getAttribute('aria-label') ?? '(none)'
+      const aboveLip = document.elementFromPoint(box.left + lipX - 12, box.top + Math.max(lipY - 14, 2))?.getAttribute('aria-label') ?? '(none)'
+      const ok =
+        corner.startsWith('Region 1:') &&
+        aboveLip.startsWith('Region 1:') &&
+        (state === 'lowered' || Math.abs(c.y) < 0.6) &&
+        Math.abs(c.x - lipX) < 0.6 &&
+        (state === 'raised' ? c.height >= 7.4 && c.height <= band + 0.6 : Math.abs(c.height - band) < 0.6)
+      return { ok, detail: `corner=${corner.slice(0, 9)} aboveLip=${aboveLip.slice(0, 9)} cowlTop=${c.y.toFixed(1)} band=${c.height.toFixed(1)}` }
+    },
+    { state, band: WALL_BAND },
+  )
+}
+
+async function inletChecks(browser: Browser, base: string): Promise<void> {
+  console.log('Inlet: ramp series')
+  const { page: p, errors } = await openPage(browser, base, '/?calc=inlet', 1280, 'light')
+  const param = (key: string) => new URL(p.url()).searchParams.get(key)
+
+  // The default example: three 8° ramps beat one 24° shock.
+  check((await regionCell(p, 4, 7)) === '0.95595', 'default chain recovers p₀/p₀₁ 0.95595 after three 8° ramps')
+  const summary = p.getByRole('table', { name: 'Final state compared' })
+  check((await summary.getByRole('row').last().innerText()).includes('0.70341'), 'single 24° shock recovers 0.70341')
+  check(await p.getByText(/\+0\.253 recovered/).isVisible(), 'the recovery gained is called out')
+
+  // Hover a region: tooltip with its properties.
+  const region2 = p.getByRole('button', { name: /^Region 2:/ })
+  await region2.scrollIntoViewIfNeeded()
+  await region2.hover({ position: { x: 4, y: 4 }, force: true })
+  check(await p.getByRole('tooltip').first().isVisible(), 'hovering a region shows its tooltip')
+
+  // Keyboard reaches the regions and the corners.
+  await p.getByRole('textbox', { name: /^M₁/ }).focus()
+  const reached = new Set<string>()
+  for (let i = 0; i < 40; i++) {
+    await p.keyboard.press('Tab')
+    reached.add(await p.evaluate(() => document.activeElement?.getAttribute('aria-label')?.split(':')[0] ?? ''))
+  }
+  check(reached.has('Region 2'), 'Tab reaches the flow-field regions')
+  check(reached.has('Ramp 2 corner'), 'Tab reaches the ramp corners')
+
+  // Drag corner 2 with the mouse.
+  const corner = p.getByRole('slider', { name: 'Ramp 2 corner' })
+  await corner.scrollIntoViewIfNeeded()
+  const box = await corner.boundingBox()
+  if (box === null) throw new Error('corner not rendered')
+  const before = param('in.t')
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(box.x + box.width / 2 + 20, box.y - 30, { steps: 8 })
+  await p.mouse.up()
+  check(param('in.t') !== before, `dragging corner 2 changes the ramp angles (${before} → ${param('in.t')})`)
+
+  // Add a ramp.
+  await p.getByRole('button', { name: 'Add ramp' }).click()
+  check((param('in.t') ?? '').split(',').length === 4, 'Add ramp gives four ramps in the URL')
+  check(errors.length === 0, `no console errors while editing ${errors.join('; ')}`)
+  await p.screenshot({ path: join(OUT, 'inlet-edited.png'), fullPage: true })
+  await p.close()
+
+  // Crossing shocks are flagged, not drawn through.
+  const crossing = await openPage(browser, base, '/?calc=inlet&in.l=1,1,1', 1280, 'light')
+  check(await crossing.page.getByText('Shocks 1 and 2 cross inside the drawing').isVisible(), 'long ramps flag the shock crossing')
+  await crossing.page.screenshot({ path: join(OUT, 'inlet-crossing.png'), fullPage: true })
+  await crossing.page.close()
+
+  // Detachment mid-chain.
+  const detached = await openPage(browser, base, '/?calc=inlet&in.m=2&in.t=15,15,15&in.l=1,1,1', 375, 'dark')
+  check(await detached.page.getByText('Shock 2 is detached').isVisible(), 'a detached ramp mid-chain is reported')
+  const overflow = await detached.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  check(overflow <= 0, `detached inlet at 375px has no horizontal scroll (${overflow}px)`)
+  await detached.page.screenshot({ path: join(OUT, 'inlet-detached-mobile-dark.png'), fullPage: true })
+  await detached.page.close()
+}
+
+async function reflectChecks(browser: Browser, base: string): Promise<void> {
+  console.log('Inlet: reflecting shocks and mode switching')
+  const { page: p, errors } = await openPage(browser, base, '/?calc=inlet&in.t=8,9,10', 1280, 'light')
+  const param = (key: string) => new URL(p.url()).searchParams.get(key)
+
+  // Switching modes keeps each mode's inputs; reload restores mode and inputs.
+  await p.getByRole('radio', { name: 'Reflecting shocks' }).click()
+  check(param('in.mode') === 'reflect', 'choosing Reflecting shocks writes in.mode=reflect')
+  check(await p.getByText('Internal compression: the shock bounces inside the duct.').isVisible(), 'reflect mode shows its explanation')
+  await p.getByRole('textbox', { name: /^θ/ }).fill('9')
+  await p.getByRole('radio', { name: 'Ramp series' }).click()
+  check((await p.getByRole('textbox', { name: /ramp 2 angle/ }).inputValue()) === '9', 'ramp inputs survive a switch to reflect mode and back')
+  await p.getByRole('radio', { name: 'Reflecting shocks' }).click()
+  check((await p.getByRole('textbox', { name: /^θ/ }).inputValue()) === '9', 'reflect inputs survive a switch to ramp mode and back')
+  await p.reload()
+  await p.waitForLoadState('networkidle')
+  check(
+    (await p.getByRole('radio', { name: 'Reflecting shocks' }).getAttribute('aria-checked')) === 'true' &&
+      (await p.getByRole('textbox', { name: /^θ/ }).inputValue()) === '9',
+    'reload restores the mode and its inputs',
+  )
+
+  // The default case: the duct ends after three reflections, with no failure anywhere.
+  await p.getByRole('textbox', { name: /^θ/ }).fill('10')
+  const fieldSvg = p.locator('svg[aria-label="Reflecting-shock flow field"]')
+  check(!(await p.getByText(/Chain ends at reflection/).isVisible()), 'reflect default has no chain-end caption line')
+  check((await fieldSvg.getByText('Mach reflection (not modeled)').count()) === 0, 'reflect default has no Mach-reflection marker')
+  check((await p.getByText(/Regular reflection/i).count()) === 0, 'reflect default shows no failure explanation anywhere')
+  check((await regionCell(p, 5, 7)).startsWith('0.912'), 'reflect default recovers p₀/p₀₁ 0.912… after four shocks')
+  const exitPanel = p.getByRole('region', { name: /exit state/i })
+  check(/leaving the duct, behind shock 4/i.test(await exitPanel.innerText()), 'exit readout reports the flow leaving the duct')
+  const rest = await cowlGeometry(p, 'rest')
+  check(rest.ok, `cowl is a lip in open flow at rest: no notch, free stream unclipped (${rest.detail})`)
+
+  // Dragging θ up makes the chain fail: the caption line and the marker appear, nothing else.
+  const rampHandle = p.getByRole('slider', { name: 'Ramp angle handle' })
+  await rampHandle.scrollIntoViewIfNeeded()
+  const rb = await rampHandle.boundingBox()
+  if (rb === null) throw new Error('ramp handle not rendered')
+  await p.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(rb.x + rb.width / 2, rb.y - 40, { steps: 8 })
+  await p.mouse.up()
+  const theta = Number(param('rf.t'))
+  check(theta > 11, `dragging the ramp handle up raises θ (→ ${theta})`)
+  check(await p.getByText(/Chain ends at reflection \d+ \(shock \d+\): Mach reflection \(not modeled\)\./).isVisible(), 'after the drag the caption names the failed reflection')
+  check(await fieldSvg.getByText('Mach reflection (not modeled)').isVisible(), 'after the drag the drawing marks the Mach reflection')
+  check((await p.getByText(/Regular reflection impossible/i).count()) === 0, 'no Mach-reflection banner')
+  const failure = p.getByText('To keep regular reflections, shorten the duct, lower θ, or raise the cowl.')
+  check((await failure.count()) === 0, 'the failure explanation is hidden while another shock is selected')
+  const shockRadios = p.getByRole('radiogroup', { name: 'Selected shock' }).getByRole('radio')
+  await shockRadios.last().click()
+  check(await failure.isVisible(), 'selecting the failed reflection shows its explanation in the shock detail')
+  const failedDetail = await p.getByRole('region', { name: /shock \d+ detail/i }).innerText()
+  check(/incoming M = [\d.]+/.test(failedDetail) && /θmax = [\d.]+°/.test(failedDetail), 'the explanation gives incoming M, θ and θmax')
+  await shockRadios.first().click()
+  check((await failure.count()) === 0, 'selecting another shock hides the explanation again')
+  check(/last regular region/i.test(await exitPanel.innerText()), 'exit readout falls back to the last regular region')
+  await p.screenshot({ path: join(OUT, 'inlet-reflect-failed.png'), fullPage: true })
+  await p.getByRole('textbox', { name: /^θ/ }).fill('10')
+
+  // Keyboard reaches the three handles.
+  await p.getByRole('textbox', { name: /^M₁/ }).focus()
+  const reached = new Set<string>()
+  for (let i = 0; i < 30; i++) {
+    await p.keyboard.press('Tab')
+    reached.add(await p.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''))
+  }
+  for (const name of ['Ramp angle handle', 'Cowl height handle', 'Channel end handle']) check(reached.has(name), `Tab reaches the ${name.toLowerCase()}`)
+
+  // Drag the cowl height handle.
+  const handle = p.getByRole('slider', { name: 'Cowl height handle' })
+  await handle.scrollIntoViewIfNeeded()
+  const box = await handle.boundingBox()
+  if (box === null) throw new Error('cowl handle not rendered')
+  const before = param('rf.h')
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 8 })
+  const raised = await cowlGeometry(p, 'raised')
+  check(raised.ok, `mid-drag (cowl raised): no notch, free stream unclipped (${raised.detail})`)
+  await p.mouse.move(box.x + box.width / 2, box.y + 40, { steps: 8 })
+  const lowered = await cowlGeometry(p, 'lowered')
+  check(lowered.ok, `mid-drag (cowl lowered): cowl keeps its thickness, open flow above (${lowered.detail})`)
+  await p.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 8 })
+  await p.mouse.up()
+  const released = await cowlGeometry(p, 'rest')
+  check(released.ok, `after the cowl drag the cowl is flush with the top again (${released.detail})`)
+  check(param('rf.h') !== before && Number(param('rf.h')) > 1, `dragging the cowl handle raises H (${before} → ${param('rf.h')})`)
+  check(errors.length === 0, `no console errors in reflect mode ${errors.join('; ')}`)
+  await p.screenshot({ path: join(OUT, 'inlet-reflect-edited.png'), fullPage: true })
+  await p.close()
+
+  // The channel closing at high Mach, on a phone in dark mode.
+  const closed = await openPage(browser, base, '/?calc=inlet&in.mode=reflect&rf.m=10&rf.t=5&rf.l=20', 375, 'dark')
+  check(await closed.page.getByText(/The walls close in/).isVisible(), 'a closing channel is reported')
+  const overflow = await closed.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  check(overflow <= 0, `closing channel at 375px has no horizontal scroll (${overflow}px)`)
+  await closed.page.screenshot({ path: join(OUT, 'inlet-reflect-closed-mobile-dark.png'), fullPage: true })
+
+  // The default duct on a phone: same cowl geometry.
+  const phone = await openPage(browser, base, '/?calc=inlet&in.mode=reflect', 375, 'light')
+  const small = await cowlGeometry(phone.page, 'rest')
+  check(small.ok, `cowl geometry at 375px: no notch, free stream unclipped (${small.detail})`)
+  await phone.page.close()
+  await closed.page.close()
+}
+
 async function main(): Promise<void> {
   mkdirSync(OUT, { recursive: true })
   const server = await preview({ preview: { port: 4174, strictPort: true }, logLevel: 'warn' })
@@ -145,6 +382,8 @@ async function main(): Promise<void> {
   try {
     await layoutChecks(browser, base)
     await behaviourChecks(browser, base)
+    await inletChecks(browser, base)
+    await reflectChecks(browser, base)
   } finally {
     await browser.close()
     await server.close()
