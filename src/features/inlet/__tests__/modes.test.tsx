@@ -76,8 +76,11 @@ describe('Reflecting shocks view', () => {
   it('marks a failed reflection with one caption line and no banner', () => {
     open('&in.mode=reflect&rf.l=5')
     expect(screen.queryByText(/Regular reflection impossible/i)).toBeNull()
-    expect(screen.queryAllByRole('status').some((n) => /Mach reflection/.test(n.textContent ?? ''))).toBe(false)
     const field = screen.getByRole('region', { name: /flow field/i })
+    // The only status line about it is the caption's, inside the flow field.
+    const mentions = screen.queryAllByRole('status').filter((n) => /Mach reflection/.test(n.textContent ?? ''))
+    expect(mentions).toHaveLength(1)
+    expect(field.contains(mentions[0]!)).toBe(true)
     expect(field.textContent).toContain('Chain ends at reflection 5: Mach reflection (not modeled).')
   })
 
@@ -113,6 +116,19 @@ describe('Reflecting shocks view', () => {
     const exit = screen.getByRole('region', { name: /exit state/i })
     expect(exit.textContent).toMatch(/last regular region \(region 5\)/i)
     expect(exit.textContent).not.toMatch(/leaving the duct/i)
+  })
+
+  it('puts every stop note under the drawing, so a drag never moves it (Review Focus: layout shift)', () => {
+    const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    open('&in.mode=reflect')
+    const field = screen.getByRole('region', { name: /flow field/i })
+    const caption = field.querySelector('figcaption')
+    expect(caption?.textContent).toContain('Shock 4 reaches the end of the channel before the opposite wall.')
+    cleanup()
+    open('&in.mode=reflect&rf.m=1.5&rf.t=15')
+    const bow = screen.getAllByRole('status').find((n) => /bow shock/i.test(n.textContent ?? ''))
+    expect(bow).toBeTruthy()
+    expect(before(screen.getByRole('region', { name: /flow field/i }), bow!)).toBe(true)
   })
 
   it('steps the ramp angle with the arrow keys on its handle', () => {

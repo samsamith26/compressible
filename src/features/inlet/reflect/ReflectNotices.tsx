@@ -5,15 +5,11 @@ import type { ReflectStop } from './model'
 const AMBER = 'border-l-2 border-down bg-down/8 px-4 py-3 text-sm leading-relaxed'
 
 /**
- * Why the shock train ended, when that needs saying outside the drawing. Failures read as amber
- * information, ordinary ends as a quiet line. A Mach reflection gets no notice here: the drawing
- * marks it and its shock detail explains it (`MachReflectionNote`).
+ * The amber notice for a chain that can't start or continue at all: a bow shock at the leading
+ * edge, or subsonic flow. Every other stop is a caption line under the drawing (`stopCaption`).
  */
 export function ReflectStopNotice({ stop, thetaDeg, m1, shockCount }: { readonly stop: ReflectStop; readonly thetaDeg: number; readonly m1: number; readonly shockCount: number }) {
   switch (stop.kind) {
-    case 'machReflection':
-      // Marked on the drawing and its caption, and explained in that shock's detail.
-      return null
     case 'leadingEdge':
       return (
         <div role="status" className={AMBER}>
@@ -35,24 +31,13 @@ export function ReflectStopNotice({ stop, thetaDeg, m1, shockCount }: { readonly
           </p>
         </div>
       )
+    case 'machReflection':
     case 'channelEnd':
-      return (
-        <p role="status" className="px-1 text-sm text-muted">
-          Shock {shockCount} reaches the end of the channel before the opposite wall.
-        </p>
-      )
     case 'shockLimit':
-      return (
-        <p role="status" className="px-1 text-sm text-muted">
-          Stopped after {stop.limit} reflections, the most this view draws; more would form before the walls meet.
-        </p>
-      )
     case 'wallsMeet':
-      return (
-        <p role="status" className="px-1 text-sm text-muted">
-          The walls close in: after shock {shockCount} the channel is narrower than 1% of H.
-        </p>
-      )
+      // A caption line under the drawing says these (stopCaption); the failed reflection is also
+      // explained in its own shock detail (MachReflectionNote).
+      return null
   }
 }
 

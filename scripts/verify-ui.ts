@@ -161,6 +161,49 @@ async function regionCell(page: Page, region: number, column: number): Promise<s
   return (await row.getByRole('cell').nth(column).innerText()).trim()
 }
 
+/** The wall body's thickness in pixels (PAD + BODY in src/features/inlet/shared/frame.ts). */
+const WALL_BAND = 36
+
+/**
+ * The cowl drawn as a lip in open flow: region 1 fills the drawing's top-left corner and the space
+ * just above-left of the lip (no notch, no clipped free stream), and the cowl starts at the lip.
+ * At rest it is one wall band thick with its top edge on the drawing's top edge. Mid-drag (the scale
+ * frozen) a lowered cowl keeps the full band with open flow above; a raised one stays flush and
+ * thins to no less than 8 px.
+ */
+async function cowlGeometry(page: Page, state: 'rest' | 'raised' | 'lowered'): Promise<{ ok: boolean; detail: string }> {
+  return page.evaluate(
+    ({ state, band }) => {
+      const svg = document.querySelector('svg[aria-label="Reflecting-shock flow field"]')
+      // elementFromPoint only sees the viewport; scroll only if needed, so a drag in progress isn't disturbed.
+      const r = svg?.getBoundingClientRect()
+      if (r !== undefined && (r.top < 0 || r.bottom > window.innerHeight)) svg?.scrollIntoView({ block: 'center' })
+      const cowl = svg?.querySelector('[data-wall="cowl"]')
+      const lower = svg?.querySelector('[data-wall="lower"]')
+      const lip = svg?.querySelector('[aria-label="Cowl height handle"]')
+      if (!(svg instanceof SVGSVGElement) || !(cowl instanceof SVGGraphicsElement) || !(lower instanceof SVGGraphicsElement) || !(lip instanceof SVGCircleElement)) {
+        return { ok: false, detail: 'drawing not found' }
+      }
+      const box = svg.getBoundingClientRect()
+      const c = cowl.getBBox()
+      const left = lower.getBBox().x
+      const lipX = lip.cx.baseVal.value
+      const lipY = lip.cy.baseVal.value
+      // No helper functions in here: tsx's name-keeping wrapper (__name) doesn't exist in the page.
+      const corner = document.elementFromPoint(box.left + left + 3, box.top + 3)?.getAttribute('aria-label') ?? '(none)'
+      const aboveLip = document.elementFromPoint(box.left + lipX - 12, box.top + Math.max(lipY - 14, 2))?.getAttribute('aria-label') ?? '(none)'
+      const ok =
+        corner.startsWith('Region 1:') &&
+        aboveLip.startsWith('Region 1:') &&
+        (state === 'lowered' || Math.abs(c.y) < 0.6) &&
+        Math.abs(c.x - lipX) < 0.6 &&
+        (state === 'raised' ? c.height >= 7.4 && c.height <= band + 0.6 : Math.abs(c.height - band) < 0.6)
+      return { ok, detail: `corner=${corner.slice(0, 9)} aboveLip=${aboveLip.slice(0, 9)} cowlTop=${c.y.toFixed(1)} band=${c.height.toFixed(1)}` }
+    },
+    { state, band: WALL_BAND },
+  )
+}
+
 async function inletChecks(browser: Browser, base: string): Promise<void> {
   console.log('Inlet: ramp series')
   const { page: p, errors } = await openPage(browser, base, '/?calc=inlet', 1280, 'light')
@@ -244,10 +287,44 @@ async function reflectChecks(browser: Browser, base: string): Promise<void> {
     'reload restores the mode and its inputs',
   )
 
-  // The default case: four shocks, then a Mach reflection.
+  // The default case: the duct ends after three reflections, with no failure anywhere.
   await p.getByRole('textbox', { name: /^θ/ }).fill('10')
-  check(await p.getByText(/Regular reflection impossible: a Mach reflection forms here \(not modeled\)/).isVisible(), 'reflect default shows the Mach-reflection notice')
+  const fieldSvg = p.locator('svg[aria-label="Reflecting-shock flow field"]')
+  check(!(await p.getByText(/Chain ends at reflection/).isVisible()), 'reflect default has no chain-end caption line')
+  check((await fieldSvg.getByText('Mach reflection (not modeled)').count()) === 0, 'reflect default has no Mach-reflection marker')
+  check((await p.getByText(/Regular reflection/i).count()) === 0, 'reflect default shows no failure explanation anywhere')
   check((await regionCell(p, 5, 7)).startsWith('0.912'), 'reflect default recovers p₀/p₀₁ 0.912… after four shocks')
+  const exitPanel = p.getByRole('region', { name: /exit state/i })
+  check(/leaving the duct, behind shock 4/i.test(await exitPanel.innerText()), 'exit readout reports the flow leaving the duct')
+  const rest = await cowlGeometry(p, 'rest')
+  check(rest.ok, `cowl is a lip in open flow at rest: no notch, free stream unclipped (${rest.detail})`)
+
+  // Dragging θ up makes the chain fail: the caption line and the marker appear, nothing else.
+  const rampHandle = p.getByRole('slider', { name: 'Ramp angle handle' })
+  await rampHandle.scrollIntoViewIfNeeded()
+  const rb = await rampHandle.boundingBox()
+  if (rb === null) throw new Error('ramp handle not rendered')
+  await p.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(rb.x + rb.width / 2, rb.y - 40, { steps: 8 })
+  await p.mouse.up()
+  const theta = Number(param('rf.t'))
+  check(theta > 11, `dragging the ramp handle up raises θ (→ ${theta})`)
+  check(await p.getByText(/Chain ends at reflection \d+: Mach reflection \(not modeled\)\./).isVisible(), 'after the drag the caption names the failed reflection')
+  check(await fieldSvg.getByText('Mach reflection (not modeled)').isVisible(), 'after the drag the drawing marks the Mach reflection')
+  check((await p.getByText(/Regular reflection impossible/i).count()) === 0, 'no Mach-reflection banner')
+  const failure = p.getByText('To keep regular reflections, shorten the duct, lower θ, or raise the cowl.')
+  check((await failure.count()) === 0, 'the failure explanation is hidden while another shock is selected')
+  const shockRadios = p.getByRole('radiogroup', { name: 'Selected shock' }).getByRole('radio')
+  await shockRadios.last().click()
+  check(await failure.isVisible(), 'selecting the failed reflection shows its explanation in the shock detail')
+  const failedDetail = await p.getByRole('region', { name: /shock \d+ detail/i }).innerText()
+  check(/incoming M = [\d.]+/.test(failedDetail) && /θmax = [\d.]+°/.test(failedDetail), 'the explanation gives incoming M, θ and θmax')
+  await shockRadios.first().click()
+  check((await failure.count()) === 0, 'selecting another shock hides the explanation again')
+  check(/last regular region/i.test(await exitPanel.innerText()), 'exit readout falls back to the last regular region')
+  await p.screenshot({ path: join(OUT, 'inlet-reflect-failed.png'), fullPage: true })
+  await p.getByRole('textbox', { name: /^θ/ }).fill('10')
 
   // Keyboard reaches the three handles.
   await p.getByRole('textbox', { name: /^M₁/ }).focus()
@@ -267,7 +344,15 @@ async function reflectChecks(browser: Browser, base: string): Promise<void> {
   await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await p.mouse.down()
   await p.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 8 })
+  const raised = await cowlGeometry(p, 'raised')
+  check(raised.ok, `mid-drag (cowl raised): no notch, free stream unclipped (${raised.detail})`)
+  await p.mouse.move(box.x + box.width / 2, box.y + 40, { steps: 8 })
+  const lowered = await cowlGeometry(p, 'lowered')
+  check(lowered.ok, `mid-drag (cowl lowered): cowl keeps its thickness, open flow above (${lowered.detail})`)
+  await p.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 8 })
   await p.mouse.up()
+  const released = await cowlGeometry(p, 'rest')
+  check(released.ok, `after the cowl drag the cowl is flush with the top again (${released.detail})`)
   check(param('rf.h') !== before && Number(param('rf.h')) > 1, `dragging the cowl handle raises H (${before} → ${param('rf.h')})`)
   check(errors.length === 0, `no console errors in reflect mode ${errors.join('; ')}`)
   await p.screenshot({ path: join(OUT, 'inlet-reflect-edited.png'), fullPage: true })
@@ -279,6 +364,12 @@ async function reflectChecks(browser: Browser, base: string): Promise<void> {
   const overflow = await closed.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   check(overflow <= 0, `closing channel at 375px has no horizontal scroll (${overflow}px)`)
   await closed.page.screenshot({ path: join(OUT, 'inlet-reflect-closed-mobile-dark.png'), fullPage: true })
+
+  // The default duct on a phone: same cowl geometry.
+  const phone = await openPage(browser, base, '/?calc=inlet&in.mode=reflect', 375, 'light')
+  const small = await cowlGeometry(phone.page, 'rest')
+  check(small.ok, `cowl geometry at 375px: no notch, free stream unclipped (${small.detail})`)
+  await phone.page.close()
   await closed.page.close()
 }
 

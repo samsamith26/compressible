@@ -16,6 +16,7 @@ import { ShockDetail } from '@/features/inlet/shared/ShockDetail'
 import { ExitReadout } from './ExitReadout'
 import { LIMITS, reflectGeometry } from './geometry'
 import { exitState } from './model'
+import { stopCaption } from './stopCaption'
 import { ReflectField } from './ReflectField'
 import { MachReflectionNote, ReflectStopNotice } from './ReflectNotices'
 import { useReflect } from './useReflect'
@@ -33,7 +34,7 @@ export function ReflectMode() {
     [],
   )
   const attached = chain.shocks.filter((k) => k.kind === 'attached').length
-  const failedAt = solution.stop.kind === 'machReflection' ? attached + 1 : null
+  const caption = stopCaption(solution.stop, attached)
   const sliderTheta = Math.min(LIMITS.theta.max, Math.max(LIMITS.theta.min, parseNumber(s.thetaText) ?? input.thetaDeg))
 
   return (
@@ -91,7 +92,6 @@ export function ReflectMode() {
         </p>
       }
     >
-      <ReflectStopNotice stop={solution.stop} thetaDeg={input.thetaDeg} m1={input.m1} shockCount={attached} />
       <Panel title="Flow field" caption={<ShadeLegend property={s.property} domain={domain} theme={theme} />}>
         <figure className="m-0 grid min-w-0 gap-1 p-3">
           <ReflectField
@@ -108,8 +108,10 @@ export function ReflectMode() {
             stale={stale}
           />
           <figcaption className="grid gap-0.5 text-xs text-muted">
-            {failedAt === null ? null : (
-              <span className="text-down">Chain ends at reflection {failedAt}: Mach reflection (not modeled).</span>
+            {caption === null ? null : (
+              <span role="status" className={solution.stop.kind === 'machReflection' ? 'text-down' : 'text-ink'}>
+                {caption}
+              </span>
             )}
             <span>
               {attached} shock{attached === 1 ? '' : 's'} · angles are to the wall each shock leaves · drag a handle or focus
@@ -118,6 +120,7 @@ export function ReflectMode() {
           </figcaption>
         </figure>
       </Panel>
+      <ReflectStopNotice stop={solution.stop} thetaDeg={input.thetaDeg} m1={input.m1} shockCount={attached} />
       <ExitReadout exit={exitState(solution)} stale={stale} />
       <Panel title="Total-pressure recovery" caption="p₀/p₀₁ after each shock">
         <div className="p-3">

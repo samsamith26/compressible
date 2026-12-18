@@ -211,10 +211,10 @@ export function InletField({
         )}
 
         {lowerBody.length === 0 ? null : (
-          <path d={path(lowerBody)} fill="var(--rule)" stroke="var(--muted)" strokeWidth={1} aria-hidden="true" />
+          <path d={path(lowerBody)} data-wall="lower" fill="var(--rule)" stroke="var(--muted)" strokeWidth={1} aria-hidden="true" />
         )}
         {upperBody === null ? null : (
-          <path d={upperBody} fill="var(--rule)" stroke="var(--muted)" strokeWidth={1} aria-hidden="true" />
+          <path d={upperBody} data-wall="cowl" fill="var(--rule)" stroke="var(--muted)" strokeWidth={1} aria-hidden="true" />
         )}
 
         <g clipPath={`url(#${clip})`} aria-hidden="true">
