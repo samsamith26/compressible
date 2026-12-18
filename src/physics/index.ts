@@ -50,3 +50,4 @@ export {
   type ObliqueSolution,
   type SolverInput,
 } from './solvers'
+export { ATMOSPHERE_MAX_KM, standardAtmosphere, type AtmosphereState } from './atmosphere'
