@@ -51,3 +51,4 @@ export {
   type SolverInput,
 } from './solvers'
 export { ATMOSPHERE_MAX_KM, standardAtmosphere, type AtmosphereState } from './atmosphere'
+export { bilinear, locate, type Cell, type GridAxis } from './interpolate'
