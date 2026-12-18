@@ -5,7 +5,8 @@ import { parseNumber } from './parseNumber'
 export interface Quantity {
   readonly label: string
   readonly name: string
-  readonly unit?: '°'
+  /** Shown after values: '°' sits tight; any other unit gets a thin space. */
+  readonly unit?: string
 }
 
 /** Parse a field's text into a number, with a message that names the field. */
