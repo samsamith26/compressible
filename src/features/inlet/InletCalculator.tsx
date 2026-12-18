@@ -46,6 +46,10 @@ export function InletCalculator() {
         </div>
         <p className="text-sm text-ink">{MODES[mode].explanation}</p>
         <p className="text-xs text-muted">
+          A ramp series compresses ahead of the cowl (stable, but higher cowl drag); reflecting shocks compress inside the
+          duct (low drag and better at high Mach, but the inlet can unstart).
+        </p>
+        <p className="text-xs text-muted">
           Shock–boundary-layer interaction at reflections is ignored, and shock merging past an intersection is not modeled.
         </p>
       </div>

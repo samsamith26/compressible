@@ -13,9 +13,11 @@ import { shadeDomain, shadeValue } from '@/features/inlet/shared/shade'
 import { ShadeLegend } from '@/features/inlet/shared/ShadeLegend'
 import { ShadeSelect } from '@/features/inlet/shared/ShadeSelect'
 import { ShockDetail } from '@/features/inlet/shared/ShockDetail'
+import { ExitReadout } from './ExitReadout'
 import { LIMITS, reflectGeometry } from './geometry'
+import { exitState } from './model'
 import { ReflectField } from './ReflectField'
-import { ReflectStopNotice } from './ReflectNotices'
+import { MachReflectionNote, ReflectStopNotice } from './ReflectNotices'
 import { useReflect } from './useReflect'
 
 /** Reflecting shocks (internal compression): inputs, drawing and the shared inlet views. */
@@ -31,6 +33,7 @@ export function ReflectMode() {
     [],
   )
   const attached = chain.shocks.filter((k) => k.kind === 'attached').length
+  const failedAt = solution.stop.kind === 'machReflection' ? attached + 1 : null
   const sliderTheta = Math.min(LIMITS.theta.max, Math.max(LIMITS.theta.min, parseNumber(s.thetaText) ?? input.thetaDeg))
 
   return (
@@ -104,12 +107,18 @@ export function ReflectMode() {
             onLength={s.setLength}
             stale={stale}
           />
-          <figcaption className="text-xs text-muted">
-            {attached} shock{attached === 1 ? '' : 's'} · angles are to the wall each shock leaves · drag a handle or focus
-            it and use the arrow keys
+          <figcaption className="grid gap-0.5 text-xs text-muted">
+            {failedAt === null ? null : (
+              <span className="text-down">Chain ends at reflection {failedAt}: Mach reflection (not modeled).</span>
+            )}
+            <span>
+              {attached} shock{attached === 1 ? '' : 's'} · angles are to the wall each shock leaves · drag a handle or focus
+              it and use the arrow keys
+            </span>
           </figcaption>
         </figure>
       </Panel>
+      <ExitReadout exit={exitState(solution)} stale={stale} />
       <Panel title="Total-pressure recovery" caption="p₀/p₀₁ after each shock">
         <div className="p-3">
           <RecoveryChart steps={recoverySteps(chain)} single={null} name={`${attached} shock${attached === 1 ? '' : 's'}`} singleName={null} stale={stale} />
@@ -118,7 +127,17 @@ export function ReflectMode() {
       <Panel title="Regions" caption="ratios relative to the freestream (region 1)">
         <RegionTable regions={chain.regions} highlight={s.selected + 1} stale={stale} />
       </Panel>
-      <ShockDetail shocks={chain.shocks} selected={s.selected} gamma={gamma} stale={stale} onSelect={s.select} onBeta={s.setThetaFromBeta} />
+      <ShockDetail
+        shocks={chain.shocks}
+        selected={s.selected}
+        gamma={gamma}
+        stale={stale}
+        onSelect={s.select}
+        onBeta={s.setThetaFromBeta}
+        explainDetached={(k) =>
+          k.index > 1 ? <MachReflectionNote upstreamMach={k.upstreamMach} thetaDeg={k.thetaDeg} thetaMaxDeg={k.max.thetaMaxDeg} /> : null
+        }
+      />
     </CalculatorLayout>
   )
 }

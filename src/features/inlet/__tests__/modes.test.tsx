@@ -37,6 +37,16 @@ describe('Inlet modes', () => {
     expect(screen.getByText(/Shock–boundary-layer interaction at reflections is ignored/)).toBeTruthy()
   })
 
+  it('explains the tradeoff between the two modes under the switch', () => {
+    open()
+    const note = screen.getByText(/compresses ahead of the cowl/)
+    expect(note.textContent).toMatch(/stable, but higher cowl drag/)
+    expect(note.textContent).toMatch(/inside the duct/)
+    expect(note.textContent).toMatch(/can unstart/)
+    fireEvent.click(screen.getByRole('radio', { name: 'Reflecting shocks' }))
+    expect(screen.getByText(/compresses ahead of the cowl/)).toBeTruthy()
+  })
+
   it('switches to reflecting shocks, writes the mode, and keeps the ramp inputs', () => {
     open('&in.t=8,9,10')
     fireEvent.click(screen.getByRole('radio', { name: 'Reflecting shocks' }))
@@ -56,11 +66,53 @@ describe('Reflecting shocks view', () => {
     expect(within(rows[4]!).getAllByRole('cell')[7]?.textContent).toMatch(/^0\.912/)
   })
 
-  it('explains that regular reflection fails and a Mach reflection forms', () => {
+  it('opens with no failure: the duct ends after three reflections', () => {
     open('&in.mode=reflect')
-    const notes = screen.getAllByRole('status').map((s) => s.textContent ?? '')
-    expect(notes.some((t) => /regular reflection impossible: a Mach reflection forms here \(not modeled\)/i.test(t))).toBe(true)
-    expect(notes.some((t) => /θmax = 8\.67°/.test(t))).toBe(true)
+    expect(screen.queryByText(/Mach reflection/i)).toBeNull()
+    expect(screen.queryByText(/Chain ends at reflection/)).toBeNull()
+    expect(within(screen.getByRole('radiogroup', { name: 'Selected shock' })).getAllByRole('radio')).toHaveLength(4)
+  })
+
+  it('marks a failed reflection with one caption line and no banner', () => {
+    open('&in.mode=reflect&rf.l=5')
+    expect(screen.queryByText(/Regular reflection impossible/i)).toBeNull()
+    expect(screen.queryAllByRole('status').some((n) => /Mach reflection/.test(n.textContent ?? ''))).toBe(false)
+    const field = screen.getByRole('region', { name: /flow field/i })
+    expect(field.textContent).toContain('Chain ends at reflection 5: Mach reflection (not modeled).')
+  })
+
+  it('explains the failed reflection only in its own shock detail', () => {
+    open('&in.mode=reflect&rf.l=5')
+    const failure = /regular reflection is impossible/i
+    expect(screen.getByRole('region', { name: /shock 1 detail/i }).textContent).not.toMatch(failure)
+    fireEvent.click(screen.getByRole('radio', { name: 'Shock 5' }))
+    const detail = screen.getByRole('region', { name: /shock 5 detail/i }).textContent ?? ''
+    expect(detail).toMatch(failure)
+    expect(detail).toMatch(/incoming M = 1\.373/)
+    expect(detail).toMatch(/θ = 10°/)
+    expect(detail).toMatch(/θmax = 8\.67°/)
+    expect(detail).toContain('To keep regular reflections, shorten the duct, lower θ, or raise the cowl.')
+    fireEvent.click(screen.getByRole('radio', { name: 'Shock 4' }))
+    expect(screen.getByRole('region', { name: /shock 4 detail/i }).textContent).not.toMatch(failure)
+    expect(screen.queryByText(/To keep regular reflections/)).toBeNull()
+  })
+
+  it('reads out the flow leaving the duct', () => {
+    open('&in.mode=reflect')
+    const exit = screen.getByRole('region', { name: /exit state/i })
+    expect(exit.textContent).toMatch(/leaving the duct, behind shock 4/i)
+    for (const label of ['M', 'p/p₁', 'T/T₁', 'p₀/p₀₁']) expect(within(exit).getByText(label)).toBeTruthy()
+    expect(exit.textContent).toMatch(/M \(Mach number\)1\.3726/)
+    expect(exit.textContent).toMatch(/10\.945/)
+    expect(exit.textContent).toMatch(/T\/T₁ [^)]*\)2\.0337/)
+    expect(exit.textContent).toMatch(/0\.91248/)
+  })
+
+  it('labels the readout as the last regular region when the chain fails first', () => {
+    open('&in.mode=reflect&rf.l=5')
+    const exit = screen.getByRole('region', { name: /exit state/i })
+    expect(exit.textContent).toMatch(/last regular region \(region 5\)/i)
+    expect(exit.textContent).not.toMatch(/leaving the duct/i)
   })
 
   it('steps the ramp angle with the arrow keys on its handle', () => {
@@ -70,7 +122,7 @@ describe('Reflecting shocks view', () => {
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Cowl height handle' }), { key: 'ArrowUp' })
     expect(param('rf.h')).toBe('1.05')
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Channel end handle' }), { key: 'ArrowLeft' })
-    expect(param('rf.l')).toBe('4.9')
+    expect(param('rf.l')).toBe('3.75')
   })
 
   it('reports a bow shock at the leading edge (Review Focus 5)', () => {

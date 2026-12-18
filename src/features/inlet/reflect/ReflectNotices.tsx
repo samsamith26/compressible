@@ -4,21 +4,16 @@ import type { ReflectStop } from './model'
 
 const AMBER = 'border-l-2 border-down bg-down/8 px-4 py-3 text-sm leading-relaxed'
 
-/** Why the shock train ended. Failures read as amber information; ordinary ends as a quiet line. */
+/**
+ * Why the shock train ended, when that needs saying outside the drawing. Failures read as amber
+ * information, ordinary ends as a quiet line. A Mach reflection gets no notice here: the drawing
+ * marks it and its shock detail explains it (`MachReflectionNote`).
+ */
 export function ReflectStopNotice({ stop, thetaDeg, m1, shockCount }: { readonly stop: ReflectStop; readonly thetaDeg: number; readonly m1: number; readonly shockCount: number }) {
   switch (stop.kind) {
     case 'machReflection':
-      return (
-        <div role="status" className={AMBER}>
-          <p className="font-medium text-down">Regular reflection impossible: a Mach reflection forms here (not modeled).</p>
-          <p className="text-ink">
-            Reflecting shock {shockCount + 1} would have to turn the flow θ = <span className="num">{plain(thetaDeg)}°</span>,
-            but at its incoming M = <span className="num">{formatValue(stop.upstreamMach, 4)}</span> the most an attached
-            shock can turn is θmax = <span className="num">{formatValue(stop.thetaMaxDeg, 3)}°</span>. A normal-shock stem
-            forms between the walls instead; the chain stops at the last regular reflection.
-          </p>
-        </div>
-      )
+      // Marked on the drawing and its caption, and explained in that shock's detail.
+      return null
     case 'leadingEdge':
       return (
         <div role="status" className={AMBER}>
@@ -59,4 +54,19 @@ export function ReflectStopNotice({ stop, thetaDeg, m1, shockCount }: { readonly
         </p>
       )
   }
+}
+
+/** The failed reflection, explained compactly inside its own shock detail. */
+export function MachReflectionNote({ upstreamMach, thetaDeg, thetaMaxDeg }: { readonly upstreamMach: number; readonly thetaDeg: number; readonly thetaMaxDeg: number }) {
+  return (
+    <div className={AMBER}>
+      <p className="text-ink">
+        <span className="font-medium text-down">Regular reflection is impossible here.</span> At incoming M ={' '}
+        <span className="num">{formatValue(upstreamMach, 4)}</span> the wall needs θ = <span className="num">{plain(thetaDeg)}°</span> of
+        turning, but an attached shock can turn at most θmax = <span className="num">{formatValue(thetaMaxDeg, 3)}°</span>, so a Mach
+        reflection forms instead (not modeled).
+      </p>
+      <p className="mt-1 text-ink">To keep regular reflections, shorten the duct, lower θ, or raise the cowl.</p>
+    </div>
+  )
 }

@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { JumpChart } from '@/components/charts/JumpChart'
 import { Panel } from '@/components/Panel'
 import { DetachedNotice } from '@/features/oblique-shock/DetachedNotice'
@@ -19,10 +19,15 @@ interface ShockDetailProps {
   readonly onSelect: (shock: number) => void
   /** A β picked on the θ-β-M chart for shock `index0`. */
   readonly onBeta: (index0: number, betaDeg: number) => void
+  /**
+   * Explains a detached link in the mode's own terms (null to fall back to the standard detached
+   * notice). Shown only while that link is selected.
+   */
+  readonly explainDetached?: (shock: Extract<ShockLink, { kind: 'detached' }>) => ReactNode
 }
 
 /** Picks one shock of the chain and shows it with the oblique-shock views, as a standalone shock. */
-export function ShockDetail({ shocks, selected, gamma, stale, onSelect, onBeta }: ShockDetailProps) {
+export function ShockDetail({ shocks, selected, gamma, stale, onSelect, onBeta, explainDetached }: ShockDetailProps) {
   const drag = usePointerDrag()
   const shock = shocks[selected - 1] ?? shocks[0]
   if (shock === undefined) return null
@@ -76,7 +81,7 @@ export function ShockDetail({ shocks, selected, gamma, stale, onSelect, onBeta }
       </p>
       {shock.kind === 'detached' ? (
         <div className="p-3">
-          <DetachedNotice thetaDeg={shock.thetaDeg} m1={shock.upstreamMach} max={shock.max} />
+          {explainDetached?.(shock) ?? <DetachedNotice thetaDeg={shock.thetaDeg} m1={shock.upstreamMach} max={shock.max} />}
         </div>
       ) : null}
       {max === null ? (
