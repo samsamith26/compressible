@@ -92,6 +92,7 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
 - Physics module first, with no UI until all physics tests pass. Architecture designed so Phase 2 (nozzle) reuses `src/physics`.
 - The approved design is in `docs/superpowers/specs/2026-11-12-compressible-flow-design.md`, and the physics plan in `docs/superpowers/plans/2026-11-12-physics-module.md`. The plan was executed inline in one session, with one review at the end.
 - GitHub remote: https://github.com/samsamith26/compressible.
+- **Branch policy (2026-12-18):** code changes go through a feature branch and a PR; docs-only changes may go directly to `main`.
 
 ### Made by Claude (open to change)
 - **Error handling:** solvers return `Result` values instead of throwing; detachment is a result, not an error.
@@ -148,7 +149,7 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
 
 ## Open issues
 1. ~~PR not merged~~: physics and UI are merged into `main`.
-2. **Branch policy for the UI phase is undecided.** The options are a feature branch with a PR, or working directly on `main`. Ask the user.
+2. ~~Branch policy undecided~~: code changes go through a feature branch and PR; docs-only changes may go directly to `main` (see Decisions).
 3. ~~No GitHub CLI~~: `gh` is installed and authenticated, so Claude can open and merge PRs. Terminals opened before the install don't have it on PATH; restart them, or call `"C:\Program Files\GitHub CLI\gh.exe"`.
 4. **Deferred minor cleanups from the code review:**
    - `solveOblique` computes θmax and validation twice for θ inputs.
@@ -174,7 +175,33 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
 
 ## Next steps (in order)
 1. **Decisions for you:**
-   - Decide the branch policy for future work (open issue 2).
    - If you want ideas from `ui-local` (e.g. weak and strong solutions side by side, or the porthole views), port them deliberately; the branches are not meant to be merged.
 2. **Small follow-ups:** the remaining review cleanups in open issue 4; optional `prefers-color-scheme` change listener in `useTheme` (it follows the OS only at load); a "copy link" button next to the tabs (the URL already holds the state).
-3. **Phase 2 (later):** the nozzle simulator, built as `src/physics/nozzle.ts` plus `src/features/nozzle/`. It reuses `areaRatio`, `machFromAreaRatio`, `pressureRatio` and `normalShock`, and can reuse `RatioChart`'s axes, `JumpChart`, `useSearchParams` and the calculator layout.
+3. **Phase 2 (later):** the nozzle simulator, built as `src/physics/nozzle.ts` plus `src/features/nozzle/`. It reuses `areaRatio`, `machFromAreaRatio`, `pressureRatio` and `normalShock`, and can reuse `RatioChart`'s axes, `JumpChart`, `useSearchParams` and the calculator layout. It should later offer perfect, frozen and equilibrium expansion on the same real-gas core (below).
+4. **Future work:** the real-gas modules (below).
+
+## Future work: real-gas modules
+
+Planned, not started. No code yet.
+
+**Goal.** Equilibrium and frozen real-gas modules for Earth and Mars atmospheres:
+- **Thermo-state calculator:** any two of p, T, ρ, h, e, s → the rest, plus γ_eff, the sound speed a, and the composition.
+- **Real-gas normal shock** by density-ratio iteration, with ε = ρ1/ρ2:
+  - p2 = p1 + ρ1u1²(1 − ε)
+  - h2 = h1 + ½u1²(1 − ε²)
+  - Iterate ε until the state (p2, h2) from the gas model reproduces ρ2 = ρ1/ε.
+- **Real-gas isentropic expansion** is optional, and only needed if a real-gas nozzle is wanted later.
+
+**Approach.**
+- Compute live in TypeScript from the NASA 7/9-coefficient species polynomials (McBride, Zehe & Gordon, NASA TP-2002-211556).
+- Find equilibrium by Gibbs-energy minimization.
+- Run it in a web worker so the UI stays responsive.
+- Build the frozen model first and equilibrium second.
+
+**Validation.**
+- CEA reference cases from the user's `run_cea_shocks.py`, to be added under `scripts/`. Example: 5 km/s, ρ1 = 3e-4 kg/m³, equilibrium T2 ≈ 5,120 K for Earth and ≈ 3,280 K for Mars.
+- Optionally, TGAS (NASA RP-1181) for air.
+
+**Constraints.**
+- Don't include the course-provided EQAIRGUI code in the repo.
+- The Phase 2 nozzle should later offer perfect, frozen and equilibrium expansion on the same core.
