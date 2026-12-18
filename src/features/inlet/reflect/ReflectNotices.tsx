@@ -24,7 +24,7 @@ export function ReflectStopNotice({ stop, thetaDeg, m1, shockCount }: { readonly
     case 'subsonic':
       return (
         <div role="status" className={AMBER}>
-          <p className="font-medium text-down">The flow is subsonic before reflection {shockCount + 1}</p>
+          <p className="font-medium text-down">The flow is subsonic before shock {shockCount + 1}</p>
           <p className="text-ink">
             Shock {shockCount} leaves M = <span className="num">{formatValue(stop.upstreamMach, 4)}</span>, so no further
             oblique shock can form.

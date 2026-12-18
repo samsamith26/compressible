@@ -8,11 +8,12 @@ import type { ReflectStop } from './model'
 export function stopCaption(stop: ReflectStop, shockCount: number): string | null {
   switch (stop.kind) {
     case 'machReflection':
-      return `Chain ends at reflection ${shockCount + 1}: Mach reflection (not modeled).`
+      // Shock 1 is the leading-edge shock, so shock k + 1 is reflection k.
+      return `Chain ends at reflection ${shockCount} (shock ${shockCount + 1}): Mach reflection (not modeled).`
     case 'channelEnd':
       return `Shock ${shockCount} reaches the end of the channel before the opposite wall.`
     case 'shockLimit':
-      return `Stopped after ${stop.limit} reflections, the most this view draws; more would form before the walls meet.`
+      return `Stopped after ${stop.limit} shocks, the most this view draws; more would form before the walls meet.`
     case 'wallsMeet':
       return `The walls close in: after shock ${shockCount} the channel is narrower than 1% of H.`
     case 'leadingEdge':

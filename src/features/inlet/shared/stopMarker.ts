@@ -23,6 +23,15 @@ export interface StopMarker {
 
 const REACH = 56
 
+/**
+ * Text in the cowl band when the band has room (12 px from the top); otherwise (a cowl raised near
+ * the top mid-drag) below the end of a dropping marker, or above the end of a rising one.
+ */
+function textY(stop: FieldStop, py: number, reach: number, cowlPx: number | null): number {
+  if (cowlPx !== null && cowlPx - 14 >= 12) return cowlPx - 14
+  return stop.side === 'below' ? py + reach + 12 : Math.max(py - reach - 6, 12)
+}
+
 /** Lays out a stop marker in a drawing's pixel frame. */
 export function stopMarker(stop: FieldStop, f: Frame): StopMarker {
   const px = f.toX(stop.at.x)
@@ -36,7 +45,7 @@ export function stopMarker(stop: FieldStop, f: Frame): StopMarker {
     d: `M${(px - 10).toFixed(1)},${py.toFixed(1)} q-12,${((dir * reach) / 2).toFixed(1)} 4,${(dir * reach).toFixed(1)}`,
     text: {
       x: right ? Math.min(px + 4, f.width - 2) : Math.max(px - 14, 2),
-      y: Math.max(cowlPx === null ? py - reach - 6 : cowlPx - 14, 12),
+      y: textY(stop, py, reach, cowlPx),
       anchor: right ? 'end' : 'start',
     },
   }

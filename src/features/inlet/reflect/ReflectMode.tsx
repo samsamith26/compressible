@@ -108,11 +108,10 @@ export function ReflectMode() {
             stale={stale}
           />
           <figcaption className="grid gap-0.5 text-xs text-muted">
-            {caption === null ? null : (
-              <span role="status" className={solution.stop.kind === 'machReflection' ? 'text-down' : 'text-ink'}>
-                {caption}
-              </span>
-            )}
+            {/* Always mounted, so screen readers announce the line when it changes or appears. */}
+            <span role="status" className={solution.stop.kind === 'machReflection' ? 'text-down' : 'text-ink'}>
+              {caption ?? ''}
+            </span>
             <span>
               {attached} shock{attached === 1 ? '' : 's'} · angles are to the wall each shock leaves · drag a handle or focus
               it and use the arrow keys

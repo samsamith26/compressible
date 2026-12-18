@@ -310,7 +310,7 @@ async function reflectChecks(browser: Browser, base: string): Promise<void> {
   await p.mouse.up()
   const theta = Number(param('rf.t'))
   check(theta > 11, `dragging the ramp handle up raises θ (→ ${theta})`)
-  check(await p.getByText(/Chain ends at reflection \d+: Mach reflection \(not modeled\)\./).isVisible(), 'after the drag the caption names the failed reflection')
+  check(await p.getByText(/Chain ends at reflection \d+ \(shock \d+\): Mach reflection \(not modeled\)\./).isVisible(), 'after the drag the caption names the failed reflection')
   check(await fieldSvg.getByText('Mach reflection (not modeled)').isVisible(), 'after the drag the drawing marks the Mach reflection')
   check((await p.getByText(/Regular reflection impossible/i).count()) === 0, 'no Mach-reflection banner')
   const failure = p.getByText('To keep regular reflections, shorten the duct, lower θ, or raise the cowl.')

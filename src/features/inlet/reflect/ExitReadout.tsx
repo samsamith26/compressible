@@ -24,7 +24,7 @@ export function ExitReadout({ exit, stale }: { readonly exit: ExitState; readonl
           { key: 'p0', quantity: { label: 'p₀/p₀₁', name: 'total-pressure recovery' }, value: r.p0P01 },
         ]}
       />
-      {exit.kind === 'exit' && exit.afterShock > 1 ? (
+      {exit.kind === 'exit' && exit.afterShock > 0 ? (
         <p className="border-t border-rule px-4 py-2 text-xs text-muted">
           Shock {exit.afterShock} crosses the exit plane, so the part of the exit ahead of it still carries region{' '}
           {exit.region.index - 1}.

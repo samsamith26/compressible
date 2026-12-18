@@ -81,7 +81,7 @@ describe('Reflecting shocks view', () => {
     const mentions = screen.queryAllByRole('status').filter((n) => /Mach reflection/.test(n.textContent ?? ''))
     expect(mentions).toHaveLength(1)
     expect(field.contains(mentions[0]!)).toBe(true)
-    expect(field.textContent).toContain('Chain ends at reflection 5: Mach reflection (not modeled).')
+    expect(field.textContent).toContain('Chain ends at reflection 4 (shock 5): Mach reflection (not modeled).')
   })
 
   it('explains the failed reflection only in its own shock detail', () => {
