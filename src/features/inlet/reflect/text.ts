@@ -20,7 +20,7 @@ export interface ReflectState {
   readonly solution: ReflectSolution
 }
 
-export const REFLECT_DEFAULTS: ReflectText = { gamma: '1.4', m1: '3', theta: '10', height: '1', length: '5' }
+export const REFLECT_DEFAULTS: ReflectText = { gamma: '1.4', m1: '3', theta: '10', height: '1', length: '3.85' }
 
 const RANGES: readonly (readonly [Exclude<ReflectField, 'gamma' | 'm1'>, string, number, string])[] = [
   ['theta', 'ramp angle', 40, 'θ must be greater than 0 and at most 40°'],

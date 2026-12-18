@@ -11,10 +11,10 @@ const at = (search: string) => window.history.replaceState(null, '', `/${search}
 const param = (key: string) => new URLSearchParams(window.location.search).get(key)
 
 describe('useReflect', () => {
-  it('defaults to M1 = 3, θ = 10°, H = 1, L = 5', () => {
+  it('defaults to M1 = 3, θ = 10°, H = 1, L = 3.85', () => {
     at('?calc=inlet&in.mode=reflect')
     const { result } = renderHook(() => useReflect())
-    expect([result.current.m1Text, result.current.thetaText, result.current.heightText, result.current.lengthText]).toEqual(['3', '10', '1', '5'])
+    expect([result.current.m1Text, result.current.thetaText, result.current.heightText, result.current.lengthText]).toEqual(['3', '10', '1', '3.85'])
     expect(result.current.solution.solution.shocks).toHaveLength(4)
     expect(result.current.selected).toBe(1)
   })
@@ -48,7 +48,8 @@ describe('useReflect', () => {
   it('clamps the selected shock to the shocks that exist', () => {
     at('?calc=inlet&rf.sel=9')
     const { result } = renderHook(() => useReflect())
-    expect(result.current.selected).toBe(5)
+    // Four shocks reach the channel end, with no failed fifth link to select.
+    expect(result.current.selected).toBe(4)
   })
 })
 
