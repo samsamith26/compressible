@@ -39,7 +39,7 @@ fix (commit 1b54870, below) was ported to this UI.
 | `src/features/inlet/` | the Inlet tab (below): `shared/` (both modes), `ramps/` (ramp series), `reflect/` (reflecting shocks), `InletCalculator` (mode switch) |
 | `scripts/verify-ui.ts` | `npm run verify:ui`: Playwright checks at 1280/375px, light/dark, behaviour |
 
-**Inlet (fourth tab; branch `feat/multi-ramp-inlet`, PR #2 open, not merged).** Revisions to the reflecting-shocks mode are on `feat/inlet-reflect-revisions`, stacked on it, in their own PR into `feat/multi-ramp-inlet`.
+**Inlet (fourth tab; complete, on `main`).** Built on `feat/multi-ramp-inlet` (PR #2). The reflecting-shocks revisions were built on `feat/inlet-reflect-revisions` (PR #3, stacked on it) and merged into `feat/multi-ramp-inlet`, which was then merged into `main` on 2026-12-18. Both remote branches were deleted.
 
 The tab has two modes, chosen with a segmented control. Each mode keeps its own inputs, and the mode is mirrored to the URL. Under the switch, a note gives the tradeoff: a ramp series compresses ahead of the cowl (stable, higher cowl drag); reflecting shocks compress inside the duct (low drag, better at high Mach, can unstart). Both modes share the drawing component (`shared/InletField`), the shading select and legend, the region table, the p₀ recovery chart and the shock detail.
 
@@ -106,7 +106,7 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
   - θ within 1e-12° of θmax counts as θmax (weak = strong = β_max).
 - **Coverage ignore:** one `/* v8 ignore */` on the root-failure return in `obliqueFromTheta`. That bracket is valid by construction.
 - **VT fixture tolerance:** max(2 × last displayed digit, 1e-5 relative). In 17 cases VT's own inverse stops short (e.g. it echoes p02/p01 = 0.92199659 for an input of 0.922). There, the test compares our forward relations at VT's answer, and our inverse to the input to 1e-9.
-- **Branch workflow:** the physics was built on `feat/physics-module` and the UI on `claude/great-bell-lrkq1u` (stacked on it). Both were merged into `main` through one PR, after which both remote branches were deleted.
+- **Branch workflow:** the physics was built on `feat/physics-module` and the UI on `claude/great-bell-lrkq1u` (stacked on it). Both were merged into `main` through one PR, after which both remote branches were deleted. The inlet followed the same pattern: a feature branch (PR #2) with a stacked revisions branch (PR #3), both merged with merge commits, then the remote branches deleted.
 
 ### Made by Claude in the UI phase (open to change, please review)
 - **Visual direction ("wind-tunnel instrument")** chosen without the frontend-design skill, which wasn't available in the cloud session. IBM Plex Sans + Plex Mono, warm paper / graphite grounds, blue = state 1 / upstream, amber = state 2 / downstream, graph-paper chart grounds. Details and rationale in the UI plan. Screenshots: run `npm run verify:ui`, then see `verification/`.
