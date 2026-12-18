@@ -82,9 +82,7 @@ export function solveReflect(input: ReflectInput, gamma: number): Result<Reflect
   const { m1, thetaDeg, height } = input
   const meetX = height / Math.tan(rad(thetaDeg))
   const channelEndX = Math.min(input.length, meetX)
-  const regions: Region[] = [
-    { index: 1, mach: m1, betaDeg: null, thetaLocalDeg: 0, flowDeg: 0, pP1: 1, rhoRho1: 1, tT1: 1, p0P01: 1 },
-  ]
+  const regions: Region[] = [freestream(m1)]
   const links: ShockLink[] = []
   const shocks: ReflectShock[] = []
   let from: Pt = { x: 0, y: 0 }
@@ -137,4 +135,29 @@ export function solveReflect(input: ReflectInput, gamma: number): Result<Reflect
     wall = wall === 'ramp' ? 'cowl' : 'ramp'
   }
   return done({ kind: 'shockLimit', limit: MAX_SHOCKS }, null)
+}
+
+/**
+ * The flow state to report as the inlet's output: the region behind the last shock. It is the
+ * flow leaving the duct when that shock reaches the channel end (`exit`); the last region drawn
+ * when the walls close in or the display cap is hit (`lastDrawn`); and the last regular region
+ * when the chain fails first (`lastRegular`: a Mach reflection, subsonic flow, or a bow shock).
+ */
+export interface ExitState {
+  readonly kind: 'exit' | 'lastDrawn' | 'lastRegular'
+  readonly region: Region
+  /** How many shocks the flow has passed through (0 for the freestream). */
+  readonly afterShock: number
+}
+
+export function exitState(s: ReflectSolution): ExitState {
+  const regions = s.chain.regions
+  const kind: ExitState['kind'] =
+    s.stop.kind === 'channelEnd' ? 'exit' : s.stop.kind === 'wallsMeet' || s.stop.kind === 'shockLimit' ? 'lastDrawn' : 'lastRegular'
+  // Region 1 always exists, so the fallback is unreachable by construction.
+  return { kind, region: regions.at(-1) ?? freestream(s.input.m1), afterShock: regions.length - 1 }
+}
+
+function freestream(m1: number): Region {
+  return { index: 1, mach: m1, betaDeg: null, thetaLocalDeg: 0, flowDeg: 0, pP1: 1, rhoRho1: 1, tT1: 1, p0P01: 1 }
 }

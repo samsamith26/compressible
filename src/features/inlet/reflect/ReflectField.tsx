@@ -50,7 +50,9 @@ export function ReflectField({ geometry: g, chain, input, property, domain, sele
     if (svg === null) return
     const box = svg.getBoundingClientRect()
     const p = f.toModel(e.clientX - box.left, e.clientY - box.top)
-    set[which](which === 'theta' ? thetaFromPointer(p) : which === 'height' ? heightFromPointer(p) : lengthFromPointer(p))
+    // While dragging, the scale is frozen: keep the cowl's band at least 8 px tall inside the frame.
+    const height = Math.min(heightFromPointer(p), f.toModel(0, 8).y)
+    set[which](which === 'theta' ? thetaFromPointer(p) : which === 'height' ? height : lengthFromPointer(p))
   }
 
   function onKeyDown(e: KeyboardEvent<SVGCircleElement>, which: ReflectHandle) {

@@ -20,4 +20,17 @@ describe('fieldFrame', () => {
   it('never lays out narrower than 280 px', () => {
     expect(fieldFrame(bounds, 0, 360).width).toBe(280)
   })
+
+  it('gives a drawing with a ceiling a top band as thick as the floor band', () => {
+    const f = fieldFrame(bounds, 800, 360, true)
+    expect(f.toY(bounds.y1)).toBeCloseTo(f.height - f.toY(0), 9)
+    expect(f.toY(bounds.y1)).toBe(36)
+    expect(f.height).toBeLessThanOrEqual(360 + 1e-9)
+  })
+
+  it('draws ±∞ at the top and bottom edges', () => {
+    const f = fieldFrame(bounds, 800, 360, true)
+    expect(f.toY(Number.POSITIVE_INFINITY)).toBe(0)
+    expect(f.toY(Number.NEGATIVE_INFINITY)).toBe(f.height)
+  })
 })

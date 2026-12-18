@@ -1,6 +1,6 @@
 # Project notes
 
-Status as of 2026-11-16. Read this before starting work; update it when the status changes.
+Status as of 2026-12-18. Read this before starting work; update it when the status changes.
 
 ## What's built
 
@@ -39,9 +39,9 @@ fix (commit 1b54870, below) was ported to this UI.
 | `src/features/inlet/` | the Inlet tab (below): `shared/` (both modes), `ramps/` (ramp series), `reflect/` (reflecting shocks), `InletCalculator` (mode switch) |
 | `scripts/verify-ui.ts` | `npm run verify:ui`: Playwright checks at 1280/375px, light/dark, behaviour |
 
-**Inlet (fourth tab; branch `feat/multi-ramp-inlet`, PR #2 open, not merged).**
+**Inlet (fourth tab; branch `feat/multi-ramp-inlet`, PR #2 open, not merged).** Revisions to the reflecting-shocks mode are on `feat/inlet-reflect-revisions`, stacked on it, in their own PR into `feat/multi-ramp-inlet`.
 
-The tab has two modes, chosen with a segmented control. Each mode keeps its own inputs, and the mode is mirrored to the URL. Both modes share the drawing component (`shared/InletField`), the shading select and legend, the region table, the p₀ recovery chart and the shock detail.
+The tab has two modes, chosen with a segmented control. Each mode keeps its own inputs, and the mode is mirrored to the URL. Under the switch, a note gives the tradeoff: a ramp series compresses ahead of the cowl (stable, higher cowl drag); reflecting shocks compress inside the duct (low drag, better at high Mach, can unstart). Both modes share the drawing component (`shared/InletField`), the shading select and legend, the region table, the p₀ recovery chart and the shock detail.
 
 *Ramp series* (external compression):
 - **Spec and plan:** spec `docs/superpowers/specs/2026-11-13-multi-ramp-inlet-design.md`, plan `docs/superpowers/plans/2026-11-13-multi-ramp-inlet.md`.
@@ -64,10 +64,14 @@ The tab has two modes, chosen with a segmented control. Each mode keeps its own 
 - **Model (pure, test-first):**
   - `reflect/model.ts` bounces a weak oblique shock between the walls. Each reflection turns the flow by θ back parallel to the wall it leaves.
   - Shocks leaving the ramp are drawn at β above horizontal; shocks leaving the cowl at β − θ below. Each is labelled with its angle to its wall.
-  - **Stops:** the next shock would leave the channel; the walls close in (channel narrower than 1% of H); regular reflection is impossible (a Mach reflection, marked but not modelled); a bow shock at the leading edge; subsonic flow; or the 100-reflection display cap.
+  - **Stops:** the next shock would leave the channel; the walls close in (channel narrower than 1% of H); regular reflection is impossible (a Mach reflection, marked but not modelled); a bow shock at the leading edge; subsonic flow; or the 100-shock display cap.
+- **How stops are shown:** the channel end, walls closing, cap and Mach reflection are one caption line under the drawing (`reflect/stopCaption.ts`), e.g. "Chain ends at reflection 4 (shock 5): Mach reflection (not modeled)." The drawing keeps a dashed marker. The failed reflection is explained (incoming M, required θ, θmax, and "shorten the duct, lower θ, or raise the cowl") only in its own shock detail (`ShockDetail`'s `explainDetached`). The bow shock and subsonic notices are amber blocks below the flow-field panel. Nothing above the drawing changes with the stop, so a drag never moves the drawing under the pointer.
+- **Exit state:** M, p/p₁, T/T₁ and p₀/p₀₁ of the region behind the last shock (`exitState`): the flow leaving the duct, the last region drawn, or the last regular region if the chain fails first.
+- **Drawing:** the cowl is a lip in open flow. With a cowl, the frame gets a top band as thick as the lower wall's body (36 px); the cowl fills it with a bevelled lip, flush with the top edge at rest, and keeps its thickness during a drag. Region 1 reaches the top edge ahead of and over the cowl through `FRAME_TOP` vertices (y = +∞ maps to the top edge).
 - **Reference cases:**
   - M₁ = 2.8, θ = 16°: β₁ = 34.92°, M₂ = 2.059; the reflected shock is 29.33° to the cowl, with M₃ = 1.458 and p/p₁ = 6.607; the next reflection fails at θmax = 11.00°.
-  - Default M₁ = 3, θ = 10°, H = 1, L = 5: four shocks, M = 1.373, p/p₁ = 10.945, p₀/p₀₁ = 0.9125; the fifth fails at θmax = 8.67°.
+  - M₁ = 3, θ = 10°, H = 1, L = 5: four shocks, M = 1.373, p/p₁ = 10.945, p₀/p₀₁ = 0.9125; the fifth fails at θmax = 8.67°.
+  - **Default** M₁ = 3, θ = 10°, H = 1, L = 3.85: the same four shocks, but shock 4 leaves through the channel end, so nothing fails until θ or L is raised (θ = 11° fails).
 
 URL keys:
 - `calc` (isentropic/normal/oblique/inlet), and `g` (γ, shared).
@@ -78,7 +82,7 @@ URL keys:
 
 Field text is stored as typed, so invalid input round-trips with its error. (In ramp lists, a typed decimal comma is stored as a point.)
 
-**Tests:** 757 (Vitest), with 100% coverage on `src/physics`, which is unchanged by the inlet. `npm run verify:ui` passes. It sweeps both inlet modes at 1280 and 375 px in light and dark, runs 12 ramp-series checks and 14 reflect and mode-switching checks (including reload), and checks that every calculator tab is on screen.
+**Tests:** 780 (Vitest), with 100% coverage on `src/physics`, which is unchanged by the inlet. `npm run verify:ui` passes. It sweeps both inlet modes at 1280 and 375 px in light and dark, runs 12 ramp-series checks and 31 reflect and mode-switching checks (including reload, a θ drag into failure, the failed-shock explanation, and the cowl geometry at rest, mid-drag and at 375 px), and checks that every calculator tab is on screen.
 In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:ui`.
 
 ## Decisions
@@ -131,7 +135,10 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
 - **Made with the user:** the geometry, the stop conditions, the reference cases, and the two-mode tab with its shared views (from the request).
 - **Made by Claude (open to change):**
   - **"Walls meet"** means the channel is narrower than 1% of H at the next reflection. Reflected shocks always land before the apex, so a literal meeting never happens, and at M₁ ≈ 3 regular reflection always fails first. The closing stop fires at high M₁, e.g. M₁ = 10, θ = 5°.
-  - **Defaults:** H = 1 and L = 5, so all four default shocks are visible.
+  - **Defaults:** H = 1 and L = 3.85 (only L/H matters; any L/H in 3.670–4.056 gives three reflections and no failure at M₁ = 3, θ = 10°). H stays the unit. Links made before this change without `rf.l` now open with L = 3.85 instead of 5; accepted rather than versioning the URL.
+  - **Reflection numbering:** shock 1 is the leading-edge shock, so shock k + 1 is reflection k. The caption names both ("reflection 4 (shock 5)") so it matches the shock selector.
+  - **Exit readout** is the region behind the last shock; when that shock crosses the exit plane, a note says the part of the exit ahead of it still carries the previous region.
+  - **Cowl drag** is capped so the cowl's band stays at least 8 px tall while the scale is frozen.
   - **Limits:** θ ∈ (0, 40°], H ∈ (0, 5], L ∈ (0, 20].
   - **Comparison:** the single-shock comparison stays in ramp mode only.
   - **θ-β-M drag:** only shock 1's point sets θ. A later shock's incoming Mach depends on θ itself.
