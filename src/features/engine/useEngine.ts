@@ -3,12 +3,13 @@ import { useLastOk } from '@/hooks/useLastOk'
 import { useSearchParams } from '@/hooks/useSearchParams'
 import { expectOk } from '@/lib/invariant'
 import { fieldError, type FieldError } from '@/lib/fields'
-import { toQueryNumber } from '@/lib/format'
+import { shortestText, toQueryNumber } from '@/lib/format'
+import { parseNumber } from '@/lib/parseNumber'
 import { readEnum } from '@/lib/query'
 import { err, ok } from '@/physics'
-import type { ExpansionMode } from './propellants'
-import { peakOf } from './sweeps'
-import { ENGINE_DEFAULTS, solveEngineText, type AmbientMode, type AreaMode, type EngineField, type EngineState, type EngineText } from './text'
+import { ofRange, propellantById, type ExpansionMode } from './propellants'
+import { altitudeAtPressure, peakFor, peakOf } from './sweeps'
+import { CUSTOM, ENGINE_DEFAULTS, solveEngineText, type AmbientMode, type AreaMode, type EngineField, type EngineState, type EngineText } from './text'
 
 export type NozzleShade = 'M' | 'p' | 'T'
 export const NOZZLE_SHADES: readonly NozzleShade[] = ['M', 'p', 'T']
@@ -49,6 +50,17 @@ function defaultState(): EngineState {
 }
 
 const DEFAULT_STATE = defaultState()
+
+/**
+ * Exit-area text for ε at the typed throat area: the shortest text that stays within [At, 1000·At],
+ * so a lip dragged to either end never trips the range check. null when At isn't a positive number.
+ */
+export function exitAreaText(eps: number, atText: string): string | null {
+  const at = parseNumber(atText)
+  if (at === null || !(at > 0)) return null
+  const ae = Math.min(1000 * at, Math.max(at, eps * at))
+  return shortestText(ae, (r) => r >= at && r <= 1000 * at)
+}
 
 export interface Engine {
   readonly text: EngineText
@@ -110,15 +122,39 @@ export function useEngine(): Engine {
     peak,
     shade: readEnum(params, KEY.shade, NOZZLE_SHADES, 'M'),
     setText: (field, t) => update({ [KEY[field]]: t }),
-    setPropellant: (id) => update({ [KEY.propellant]: id }),
-    setAreaMode: (m) => update({ [KEY.areaMode]: m }),
+    setPropellant: (id) => {
+      // Keep the typed O/F if the new propellant's table covers it; otherwise start at its peak-Isp O/F.
+      const p = propellantById(id)
+      const range = p === undefined ? null : ofRange(p)
+      const typed = parseNumber(text.of)
+      if (id === CUSTOM || p === undefined || range === null || (typed !== null && typed >= range[0] && typed <= range[1])) {
+        update({ [KEY.propellant]: id })
+        return
+      }
+      const peak = peakFor({ ...state.setup, propellant: p, custom: null, of: null, tcOverride: null }, p)
+      const of = peak?.of ?? 0.5 * (range[0] + range[1])
+      update({ [KEY.propellant]: id, [KEY.of]: toQueryNumber(of, 3) })
+    },
+    // Switching how a value is entered carries the current value across, so the engine doesn't change.
+    setAreaMode: (m) => {
+      const ae = exitAreaText(state.setup.areaRatio, text.at)
+      if (m === 'ae' && ae !== null) update({ [KEY.areaMode]: m, [KEY.ae]: ae })
+      else if (m === 'eps') update({ [KEY.areaMode]: m, [KEY.eps]: toQueryNumber(state.setup.areaRatio, 4) })
+      else update({ [KEY.areaMode]: m })
+    },
     setMode: (m) => update({ [KEY.mode]: m }),
-    setAmbientMode: (m) => update({ [KEY.ambientMode]: m }),
+    setAmbientMode: (m) => {
+      const z = altitudeAtPressure(state.setup.ambientPa)
+      if (m === 'pa') update({ [KEY.ambientMode]: m, [KEY.pa]: toQueryNumber(state.setup.ambientPa / 1000, 5) })
+      else if (z !== null) update({ [KEY.ambientMode]: m, [KEY.alt]: toQueryNumber(z, 4) })
+      else update({ [KEY.ambientMode]: m })
+    },
     setShade: (s) => update({ [KEY.shade]: s }),
-    setAreaRatio: (eps) =>
-      text.areaMode === 'eps'
-        ? update({ [KEY.eps]: toQueryNumber(eps, 4) })
-        : update({ [KEY.ae]: toQueryNumber(eps * state.setup.throatAreaM2 * 1e4, 4) }),
+    setAreaRatio: (eps) => {
+      const ae = exitAreaText(eps, text.at)
+      if (text.areaMode === 'eps') update({ [KEY.eps]: toQueryNumber(eps, 4) })
+      else if (ae !== null) update({ [KEY.ae]: ae })
+    },
     setOf: (of) => update({ [KEY.of]: toQueryNumber(of, 3) }),
   }
 }

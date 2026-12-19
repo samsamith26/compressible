@@ -1,6 +1,7 @@
 import { useElementWidth } from '@/hooks/useElementWidth'
 import { formatValue } from '@/lib/format'
 import type { NormalShockInNozzle } from '@/physics'
+import type { FlowAt } from './flowModel'
 import { LineChart, type ChartMarker } from './LineChart'
 import { nozzleContour } from './nozzleGeometry'
 import { pressureProfile } from './profile'
@@ -8,17 +9,17 @@ import { pressureProfile } from './profile'
 interface PressureChartProps {
   readonly eps: number
   readonly alphaDeg: number
-  readonly gamma: number
+  readonly flow: FlowAt
   readonly shock: NormalShockInNozzle | null
   readonly paPc: number
   readonly stale: boolean
 }
 
 /** Wall pressure along the nozzle (log scale) against the ambient line, with the crossing and any internal shock. */
-export function PressureChart({ eps, alphaDeg, gamma, shock, paPc, stale }: PressureChartProps) {
+export function PressureChart({ eps, alphaDeg, flow, shock, paPc, stale }: PressureChartProps) {
   const [ref, width] = useElementWidth<HTMLDivElement>()
   const contour = nozzleContour(eps, alphaDeg)
-  const prof = pressureProfile(contour, gamma, shock, paPc)
+  const prof = pressureProfile(contour, flow, shock, paPc)
   const markers: ChartMarker[] = []
   if (prof.crossingX !== null) markers.push({ x: prof.crossingX, y: paPc, label: 'p = pa', tone: 'down' })
   if (prof.shock !== null) markers.push({ x: prof.shock.x, y: prof.shock.after, label: 'normal shock', tone: 'down' })

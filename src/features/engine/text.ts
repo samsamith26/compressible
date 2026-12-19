@@ -220,8 +220,8 @@ function parseAmbient(t: EngineText): FieldResult<{ pa: number; altitudeKm: numb
 
 /** Validate every field, in the order they appear in the form. */
 export function parseSetup(t: EngineText): FieldResult<EngineSetup, EngineField> {
-  const found = propellantById(t.propellant)
-  const propellant = t.propellant === CUSTOM || found === undefined ? null : found
+  // An unknown id (a typo in a shared link) falls back to the default propellant, never to Custom.
+  const propellant = t.propellant === CUSTOM ? null : (propellantById(t.propellant) ?? propellantById(ENGINE_DEFAULTS.propellant) ?? null)
   let custom: CustomGas | null = null
   if (propellant === null) {
     const c = parseCustom(t)

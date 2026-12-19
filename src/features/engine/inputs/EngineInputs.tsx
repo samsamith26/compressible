@@ -40,15 +40,16 @@ function PropellantSelect({ value, onChange }: { readonly value: string; readonl
 /** Every Engine input, in the order a designer would set them: chemistry, chamber, nozzle, surroundings. */
 export function EngineInputs({ e }: { readonly e: Engine }) {
   const { text, error, state } = e
-  const propellant = propellantById(text.propellant) ?? null
-  const isCustom = propellant === null
+  const isCustom = text.propellant === CUSTOM
+  // An unknown id falls back to the default propellant, as in the model.
+  const propellant = isCustom ? null : (propellantById(text.propellant) ?? state.setup.propellant)
   const range = propellant === null ? null : ofRange(propellant)
   const err = (f: Parameters<typeof messageFor>[1]) => messageFor(error, f)
   const set = (f: Parameters<Engine['setText']>[0]) => (t: string) => e.setText(f, t)
 
   return (
     <>
-      <PropellantSelect value={isCustom ? CUSTOM : text.propellant} onChange={e.setPropellant} />
+      <PropellantSelect value={isCustom ? CUSTOM : (propellant?.id ?? text.propellant)} onChange={e.setPropellant} />
       <p className="-mt-1 text-xs text-muted">
         {isCustom ? 'Your own gas: chamber properties are fixed, not from the CEA tables' : KIND_NOTE[propellant?.kind ?? 'liquid']}
       </p>

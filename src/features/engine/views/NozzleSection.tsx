@@ -1,19 +1,22 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useDocumentTheme } from '@/hooks/useDocumentTheme'
 import { useElementWidth } from '@/hooks/useElementWidth'
 import { usePointerDrag } from '@/hooks/usePointerDrag'
 import { cn } from '@/lib/cn'
 import { formatValue } from '@/lib/format'
-import { flowAtArea, type FlowPoint, type NormalShockInNozzle } from '@/physics'
-import { mix, SHADE_STOPS } from '@/features/inlet/shared/shade'
+import { mix, SHADE_STOPS } from '@/lib/sequential'
+import type { FlowPoint, NormalShockInNozzle } from '@/physics'
+import type { FlowAt } from './flowModel'
 import type { NozzleShade } from '../useEngine'
 import { areaRatioFromRadius, nozzleContour, shockX, type Contour } from './nozzleGeometry'
 
 interface NozzleSectionProps {
   readonly eps: number
   readonly alphaDeg: number
-  readonly gamma: number
+  readonly flow: FlowAt
   readonly shock: NormalShockInNozzle | null
+  /** The solved exit Mach number, for the label at the lip. */
+  readonly exitMach: number | null
   readonly shade: NozzleShade
   readonly onEps: (eps: number) => void
   readonly stale: boolean
@@ -48,7 +51,7 @@ function shadeOf(f: FlowPoint, shade: NozzleShade): number {
  * Mach number, pressure or temperature. The exit lip is a handle: drag it, or focus it and use the
  * arrow keys, to change ε. The scale is frozen while dragging.
  */
-export function NozzleSection({ eps, alphaDeg, gamma, shock, shade, onEps, stale }: NozzleSectionProps) {
+export function NozzleSection({ eps, alphaDeg, flow, shock, exitMach, shade, onEps, stale }: NozzleSectionProps) {
   const [ref, width] = useElementWidth<HTMLDivElement>()
   const theme = useDocumentTheme()
   const drag = usePointerDrag()
@@ -63,8 +66,7 @@ export function NozzleSection({ eps, alphaDeg, gamma, shock, shade, onEps, stale
   const flows = contour.points.slice(1).map((p, k) => {
     const prev = contour.points[k] ?? p
     const rMid = 0.5 * (p.r + prev.r)
-    const r = flowAtArea(Math.max(1, rMid * rMid), p.side, gamma, shock)
-    return { prev, p, flow: r.ok ? r.value : null }
+    return { prev, p, flow: flow(rMid * rMid, p.side) }
   })
   const values = flows.flatMap((s) => (s.flow === null ? [] : [shadeOf(s.flow, shade)]))
   const lo = Math.min(...values)
@@ -74,7 +76,6 @@ export function NozzleSection({ eps, alphaDeg, gamma, shock, shade, onEps, stale
   const wall = (sign: 1 | -1) => contour.points.map((p, k) => `${k === 0 ? 'M' : 'L'}${X(p.x)},${Y(sign * p.r)}`).join('')
   const lip = { x: X(contour.exit.x), y: Y(contour.exit.r) }
   const sx = shock === null ? null : X(shockX(contour, shock.areaRatio))
-  const exitFlow = flows.at(-1)?.flow ?? null
 
   const onKeyDown = (e: KeyboardEvent<SVGGElement>) => {
     const factor = e.shiftKey ? 1.25 : 1.05
@@ -84,10 +85,17 @@ export function NozzleSection({ eps, alphaDeg, gamma, shock, shade, onEps, stale
     onEps(Math.min(1000, Math.max(1, next)))
   }
 
-  const handlers = drag.bind(
+  const bound = drag.bind(
     (pt) => onEps(areaRatioFromRadius((f.cy - pt.y) / f.scale)),
     () => setFrozen(live),
   )
+  // Only the lip starts a drag; elsewhere the drawing lets the page scroll.
+  const handlers = {
+    ...bound,
+    onPointerDown: (ev: PointerEvent<SVGSVGElement>) => {
+      if (ev.target instanceof Element && ev.target.closest('[data-lip]') !== null) bound.onPointerDown(ev)
+    },
+  }
 
   return (
     <div ref={ref} className="grid gap-2">
@@ -97,7 +105,7 @@ export function NozzleSection({ eps, alphaDeg, gamma, shock, shade, onEps, stale
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={`Nozzle cross-section, ε ${formatValue(eps, 4)}, shaded by ${SHADE_LABEL[shade]}`}
-        className={cn('block touch-none select-none transition-opacity', stale && 'opacity-45')}
+        className={cn('block select-none transition-opacity', stale && 'opacity-45')}
         {...handlers}
       >
         {flows.map(({ prev, p, flow }) =>
@@ -127,6 +135,8 @@ export function NozzleSection({ eps, alphaDeg, gamma, shock, shade, onEps, stale
         )}
         <g
           role="slider"
+          data-lip=""
+          style={{ touchAction: 'none' }}
           tabIndex={0}
           aria-label="Nozzle exit lip (expansion ratio)"
           aria-valuemin={1}
@@ -142,9 +152,9 @@ export function NozzleSection({ eps, alphaDeg, gamma, shock, shade, onEps, stale
         <text x={lip.x + 12} y={Math.max(12, lip.y - 10)} className="num fill-ink text-[12px]">
           ε {formatValue(eps, 4)}
         </text>
-        {exitFlow === null ? null : (
+        {exitMach === null ? null : (
           <text x={lip.x + 12} y={f.cy + 4} className="num fill-muted text-[11px]">
-            Me {formatValue(exitFlow.mach, 3)}
+            Me {formatValue(exitMach, 3)}
           </text>
         )}
       </svg>

@@ -66,7 +66,7 @@ export function ofSweep(state: EngineState, n = 81): readonly OfPoint[] | null {
 }
 
 /** Peak Isp over the O/F grid: a coarse sweep, then golden-section refinement. */
-function peakFor(setup: EngineSetup, p: Propellant): { of: number; isp: number } | null {
+export function peakFor(setup: EngineSetup, p: Propellant): { of: number; isp: number } | null {
   const coarse = ofSweepOf(setup, p, 41)
   let best = -1
   coarse.forEach((pt, k) => {
@@ -77,11 +77,25 @@ function peakFor(setup: EngineSetup, p: Propellant): { of: number; isp: number }
   let hi = coarse[Math.min(best + 1, coarse.length - 1)]?.of ?? 0
   const isp = (of: number) => atOf(setup, of)?.isp ?? -Infinity
   const phi = (Math.sqrt(5) - 1) / 2
-  for (let k = 0; k < 40; k++) {
-    const a = hi - phi * (hi - lo)
-    const b = lo + phi * (hi - lo)
-    if (isp(a) >= isp(b)) hi = b
-    else lo = a
+  let a = hi - phi * (hi - lo)
+  let b = lo + phi * (hi - lo)
+  let fa = isp(a)
+  let fb = isp(b)
+  // One new evaluation per step: the surviving interior point is reused.
+  for (let k = 0; k < 30; k++) {
+    if (fa >= fb) {
+      hi = b
+      b = a
+      fb = fa
+      a = hi - phi * (hi - lo)
+      fa = isp(a)
+    } else {
+      lo = a
+      a = b
+      fa = fb
+      b = lo + phi * (hi - lo)
+      fb = isp(b)
+    }
   }
   const of = 0.5 * (lo + hi)
   return { of, isp: isp(of) }
@@ -102,19 +116,23 @@ export function altitudeSweep(state: EngineState, n = 87): readonly AltitudePoin
   })
 }
 
-/** Altitude where the standard atmosphere's pressure equals the nozzle's exit pressure; null if none. */
-export function optimumAltitude(state: EngineState): number | null {
-  const vac = chokedOf({ ...state.input, ambientPressure: 0 })
-  const pe = vac?.exit.pressure ?? 0
-  if (pe > pressureAt(0) || pe < pressureAt(ATMOSPHERE_MAX_KM)) return null
+/** Altitude whose standard-atmosphere pressure is pa; null outside 0–86 km. */
+export function altitudeAtPressure(pa: number): number | null {
+  if (pa > pressureAt(0) || pa < pressureAt(ATMOSPHERE_MAX_KM)) return null
   let lo = 0
   let hi = ATMOSPHERE_MAX_KM
   for (let k = 0; k < 60; k++) {
     const mid = 0.5 * (lo + hi)
-    if (pressureAt(mid) > pe) lo = mid
+    if (pressureAt(mid) > pa) lo = mid
     else hi = mid
   }
   return 0.5 * (lo + hi)
+}
+
+/** Altitude where the standard atmosphere's pressure equals the nozzle's exit pressure; null if none. */
+export function optimumAltitude(state: EngineState): number | null {
+  const vac = chokedOf({ ...state.input, ambientPressure: 0 })
+  return altitudeAtPressure(vac?.exit.pressure ?? 0)
 }
 
 /** Isp against ε (log-spaced from 1) at the current ambient, past both the current and optimum ε. */

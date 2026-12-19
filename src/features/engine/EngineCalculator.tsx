@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { formatValue } from '@/lib/format'
 import { CalculatorLayout } from '@/components/CalculatorLayout'
 import { Panel } from '@/components/Panel'
 import { EngineInputs } from './inputs/EngineInputs'
@@ -8,6 +9,7 @@ import { NOZZLE_SHADES, useEngine } from './useEngine'
 import { AltitudeChart } from './views/AltitudeChart'
 import { EngineReadout } from './views/EngineReadout'
 import { EpsChart } from './views/EpsChart'
+import { flowModel } from './views/flowModel'
 import { NozzleSection } from './views/NozzleSection'
 import { OfSweepChart } from './views/OfSweepChart'
 import { plumeKind, plumeStrength } from './views/plume'
@@ -29,15 +31,16 @@ export function EngineCalculator() {
   const choked = n.kind === 'choked' ? n : null
 
   const sweeps = useMemo(
-    () => ({
-      of: ofSweep(state),
-      altitude: altitudeSweep(state),
-      optimumKm: optimumAltitude(state),
-      eps: epsSweep(state),
-      compare: compareAll(state),
-    }),
+    () => ({ of: ofSweep(state), altitude: altitudeSweep(state), optimumKm: optimumAltitude(state), eps: epsSweep(state) }),
     [state],
   )
+  // The comparison ignores O/F, the Tc override and the propellant choice, so it reruns only when the
+  // engine around it changes (not on every O/F step).
+  const compareKey = [setup.pcEffBar, setup.areaRatio, setup.halfAngleDeg, setup.cStarEfficiency, setup.ambientPa, setup.mode, setup.throatAreaM2].join('|')
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- keyed on compareKey on purpose (see above)
+  const compare = useMemo(() => compareAll(state), [compareKey])
+  const paPc = setup.ambientPa / (setup.pcEffBar * 1e5)
+  const flow = flowModel(state.props.gamma, choked?.shock ?? null, choked === null ? { eps: setup.areaRatio, paPc } : null)
 
   return (
     <CalculatorLayout
@@ -77,8 +80,9 @@ export function EngineCalculator() {
             <NozzleSection
               eps={setup.areaRatio}
               alphaDeg={setup.halfAngleDeg}
-              gamma={state.props.gamma}
+              flow={flow}
               shock={choked?.shock ?? null}
+              exitMach={choked?.exit.mach ?? null}
               shade={e.shade}
               onEps={e.setAreaRatio}
               stale={stale}
@@ -101,9 +105,9 @@ export function EngineCalculator() {
           <PressureChart
             eps={setup.areaRatio}
             alphaDeg={setup.halfAngleDeg}
-            gamma={state.props.gamma}
+            flow={flow}
             shock={choked?.shock ?? null}
-            paPc={setup.ambientPa / (setup.pcEffBar * 1e5)}
+            paPc={paPc}
             stale={stale}
           />
         </div>
@@ -117,13 +121,16 @@ export function EngineCalculator() {
                 {setup.custom !== null ? 'A custom gas has no mixture ratio to sweep.' : 'The solid has a fixed composition: no O/F to sweep.'}
               </p>
             ) : (
-              <OfSweepChart points={sweeps.of} current={setup.of ?? 0} peak={e.peak} stoich={setup.propellant?.ofStoich ?? null} stale={stale} />
+              <OfSweepChart points={sweeps.of} current={{ of: setup.of ?? 0, isp: choked?.isp ?? null, tc: state.props.tc }} peak={e.peak} stoich={setup.propellant?.ofStoich ?? null} stale={stale} />
             )}
           </div>
         </Panel>
         <Panel title="Altitude" caption="1976 US Standard Atmosphere">
           <div className="graph-paper px-2 py-3 sm:px-4">
-            <AltitudeChart points={sweeps.altitude} currentKm={setup.altitudeKm} optimumKm={sweeps.optimumKm} stale={stale} />
+            <AltitudeChart
+              points={sweeps.altitude}
+              current={setup.altitudeKm === null ? null : { km: setup.altitudeKm, thrust: choked?.thrust ?? null, isp: choked?.isp ?? null }}
+              optimumKm={sweeps.optimumKm} stale={stale} />
           </div>
         </Panel>
       </div>
@@ -134,16 +141,16 @@ export function EngineCalculator() {
             <EpsChart
               points={sweeps.eps.points}
               current={setup.areaRatio}
-              currentIsp={choked?.isp ?? 0}
+              currentIsp={choked?.isp ?? null}
               optimum={state.performance?.optimumEps ?? Infinity}
               stale={stale}
             />
           </div>
         </Panel>
         <Panel title="Propellants compared" caption="each at its peak-Isp O/F">
-          <PropellantCompare rows={sweeps.compare} currentId={setup.custom === null ? (setup.propellant?.id ?? null) : null} stale={stale} />
+          <PropellantCompare rows={compare} currentId={setup.custom === null ? (setup.propellant?.id ?? null) : null} stale={stale} />
           <p className="px-4 pb-3 pt-1 text-xs text-muted">
-            Same pc ({setup.pcEffBar} bar), ε, half-angle, η and surroundings for each, in {setup.mode} mode. Density Isp favours dense propellants
+            Same pc ({formatValue(setup.pcEffBar, 4)} bar), ε, half-angle, η and surroundings for each, in {setup.mode} mode. Density Isp favours dense propellants
             for volume-limited stages.
           </p>
         </Panel>

@@ -5,13 +5,11 @@
  */
 
 import { contrastRatio } from '@/lib/contrast'
+import { mix, SHADE_STOPS } from '@/lib/sequential'
 import type { Theme } from '@/lib/theme'
-import type { Region, ShadeProperty } from '@/features/inlet/shared/types'
 
-export const SHADE_STOPS: Readonly<Record<Theme, readonly [string, string]>> = {
-  light: ['#8fb0e0', '#1b4383'],
-  dark: ['#2b5089', '#98b9f1'],
-}
+export { mix, SHADE_STOPS }
+import type { Region, ShadeProperty } from '@/features/inlet/shared/types'
 
 /** Ink and paper tokens per theme (src/index.css), for picking a legible label colour. */
 const INK: Readonly<Record<Theme, { readonly ink: string; readonly paper: string }>> = {
@@ -30,21 +28,6 @@ export function shadeValue(region: Region, property: ShadeProperty): number {
     case 'p0':
       return region.p0P01
   }
-}
-
-function channels(hex: string): [number, number, number] {
-  const n = Number.parseInt(hex.replace('#', ''), 16)
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-}
-
-/** Linear mix of two #rrggbb colours. */
-export function mix(a: string, b: string, t: number): string {
-  const ca = channels(a)
-  const cb = channels(b)
-  return `#${ca
-    .map((c, i) => Math.round(c + ((cb[i] ?? c) - c) * t))
-    .map((c) => c.toString(16).padStart(2, '0'))
-    .join('')}`
 }
 
 /** Fill for a value within [lo, hi]; the middle colour when the range is empty. */

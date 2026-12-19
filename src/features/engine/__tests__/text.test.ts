@@ -123,7 +123,7 @@ describe('validation', () => {
     })
   })
 
-  it('falls back to Custom for an unknown propellant id', () => {
-    expect(solve({ propellant: 'nope' }).setup.propellant).toBeNull()
+  it('falls back to the default propellant for an unknown id', () => {
+    expect(solve({ propellant: 'nope' }).setup.propellant?.id).toBe('lox-rp1')
   })
 })

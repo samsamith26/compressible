@@ -6,7 +6,7 @@ import { LineChart, type ChartMarker } from './LineChart'
 interface EpsChartProps {
   readonly points: readonly EpsPoint[]
   readonly current: number
-  readonly currentIsp: number
+  readonly currentIsp: number | null
   readonly optimum: number
   readonly stale: boolean
 }
