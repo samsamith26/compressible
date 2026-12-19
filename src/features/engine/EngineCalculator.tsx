@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { formatValue } from '@/lib/format'
+import { R_UNIVERSAL } from '@/physics'
 import { CalculatorLayout } from '@/components/CalculatorLayout'
 import { Panel } from '@/components/Panel'
 import { EngineInputs } from './inputs/EngineInputs'
@@ -10,10 +11,9 @@ import { AltitudeChart } from './views/AltitudeChart'
 import { EngineReadout } from './views/EngineReadout'
 import { EpsChart } from './views/EpsChart'
 import { flowModel } from './views/flowModel'
-import { NozzleSection } from './views/NozzleSection'
+import { NozzleFlowView } from './views/NozzleFlowView'
 import { OfSweepChart } from './views/OfSweepChart'
-import { plumeKind, plumeStrength } from './views/plume'
-import { PlumeSchematic } from './views/PlumeSchematic'
+import { plumeKind } from './views/plume'
 import { PressureChart } from './views/PressureChart'
 import { PropellantCompare } from './views/PropellantCompare'
 import { RegimeLine } from './views/RegimeLine'
@@ -66,39 +66,27 @@ export function EngineCalculator() {
         )}
       </Panel>
 
-      <div className="grid gap-6 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Panel title="Nozzle" caption="to scale in throat radii">
-          <div className="grid gap-3 px-4 py-3">
-            <div className="w-56">
-              <Segmented
-                label="Shade by"
-                options={NOZZLE_SHADES.map((s) => ({ value: s, name: SHADE_NAMES[s] }))}
-                value={e.shade}
-                onChange={e.setShade}
-              />
-            </div>
-            <NozzleSection
-              eps={setup.areaRatio}
-              alphaDeg={setup.halfAngleDeg}
-              flow={flow}
-              shock={choked?.shock ?? null}
-              exitMach={choked?.exit.mach ?? null}
-              shade={e.shade}
-              onEps={e.setAreaRatio}
-              stale={stale}
-            />
+      <Panel title="Nozzle and plume" caption="nozzle to scale in throat radii, plume schematic">
+        <div className="grid min-w-0 gap-3 px-4 py-3">
+          <div className="w-56">
+            <Segmented label="Shade by" options={NOZZLE_SHADES.map((s) => ({ value: s, name: SHADE_NAMES[s] }))} value={e.shade} onChange={e.setShade} />
           </div>
-        </Panel>
-        <Panel title="Plume" caption="schematic">
-          <div className="px-4 py-3">
-            {choked === null ? (
-              <p className="text-sm text-muted">No plume: the throat is not choked.</p>
-            ) : (
-              <PlumeSchematic kind={plumeKind(choked, setup.ambientPa)} strength={plumeStrength(choked, setup.ambientPa)} stale={stale} />
-            )}
-          </div>
-        </Panel>
-      </div>
+          <NozzleFlowView
+            eps={setup.areaRatio}
+            alphaDeg={setup.halfAngleDeg}
+            flow={flow}
+            choked={choked}
+            kind={choked === null ? null : plumeKind(choked, setup.ambientPa)}
+            paPc={paPc}
+            pcPa={setup.pcEffBar * 1e5}
+            gamma={state.props.gamma}
+            a0={Math.sqrt(((state.props.gamma * R_UNIVERSAL) / state.props.mw) * state.props.tc * setup.cStarEfficiency ** 2)}
+            shade={e.shade}
+            onEps={e.setAreaRatio}
+            stale={stale}
+          />
+        </div>
+      </Panel>
 
       <Panel title="Pressure along the nozzle" caption="wall pressure, log scale">
         <div className="graph-paper px-2 py-3 sm:px-4">

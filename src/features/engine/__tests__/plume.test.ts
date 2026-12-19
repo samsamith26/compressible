@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { solveNozzle, type ChokedNozzle } from '@/physics'
-import { plumeKind, plumeStrength } from '../views/plume'
+import { plumeKind } from '../views/plume'
 
 function nozzle(pa: number): ChokedNozzle {
   const r = solveNozzle({
@@ -25,11 +25,5 @@ describe('plumeKind', () => {
     expect(plumeKind(nozzle(pe * 2), pe * 2)).toBe('overexpanded')
     expect(plumeKind(nozzle(pe * 3), pe * 3)).toBe('separated')
     expect(plumeKind(nozzle(0.3 * 70e5), 0.3 * 70e5)).toBe('internalShock')
-  })
-
-  it('grades how far off design the exit is', () => {
-    expect(plumeStrength(nozzle(pe), pe)).toBeCloseTo(0, 9)
-    expect(plumeStrength(nozzle(pe * 10), pe * 10)).toBeCloseTo(1, 6)
-    expect(plumeStrength(nozzle(0), 0)).toBe(1)
   })
 })
