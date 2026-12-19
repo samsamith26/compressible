@@ -140,8 +140,10 @@ export function jetModel(input: JetInput): Jet {
   const first = Math.min(0.42 * length, Math.max(0.2 * length, 1.3 * r0 * Math.sqrt(mj * mj - 1)))
 
   // Boundary radius at reflection k (k ≥ 1: necks), and the bulge of cell k between reflections.
-  const neck = (k: number) => r0 * (1 + (over ? -0.25 : 0.2) * s * DECAY ** (k - 1))
-  const bulge = (k: number) => r0 * s * (k === 0 ? (over ? -0.04 : 0.45) : (over ? 0.2 : 0.22) * DECAY ** (k - 1))
+  // s^0.6 keeps a mild mismatch visible without letting a strong one run away.
+  const sv = s ** 0.6
+  const neck = (k: number) => r0 * (1 + (over ? -0.42 : 0.2) * sv * DECAY ** (k - 1))
+  const bulge = (k: number) => r0 * sv * (k === 0 ? (over ? -0.05 : 0.4) : (over ? 0.32 : 0.22) * DECAY ** (k - 1))
 
   const frames: CellFrame[] = []
   for (let k = 0, x = origin.x; x < end; k++) {
@@ -197,14 +199,15 @@ export function jetModel(input: JetInput): Jet {
     ...frames.map((f, k) => fan(reflections[k + 1] ?? origin, 0.3 * f.length * SHRINK, [14, 22, 30], DECAY ** (k + 1))),
   ]
 
-  // Pressure swings about pa once per cell, decaying: pe at the start, past pa behind the crossing.
+  // Pressure swings about pa once per cell, decaying: pe at the start, past pa (by 0.6 of the
+  // start's mismatch, in log terms) behind the crossing.
   const swing = (x: number) => {
     if (x <= origin.x) return 1
     const k = frames.findIndex((f) => x < f.x + f.length)
     const f = frames[k]
     if (f === undefined) return DECAY ** last
     const t = (x - f.x) / f.length
-    return DECAY ** (k + t) * Math.cos(2 * Math.PI * t)
+    return DECAY ** (k + t) * (0.8 * Math.cos(2 * Math.PI * t) + 0.2)
   }
   const flow = (x: number) => state(paPc * (pPc / paPc) ** swing(x), p0Pc, gamma)
 
