@@ -26,6 +26,8 @@ const PAGES = [
   { name: 'engine', path: '/?calc=engine' },
   { name: 'engine-shock', path: '/?calc=engine&en.pc=3' },
   { name: 'engine-vacuum', path: '/?calc=engine&en.p=lox-lh2&en.of=6&en.pc=206&en.eps=69&en.amb=pa&en.pa=0' },
+  { name: 'engine-separated', path: '/?calc=engine&en.eps=60' },
+  { name: 'engine-under', path: '/?calc=engine&en.amb=alt&en.alt=20' },
 ] as const
 
 let failures = 0
@@ -404,7 +406,7 @@ async function engineChecks(browser: Browser, base: string): Promise<void> {
   check(await p.getByText(/Ideal-nozzle results run a few percent above real engines/).isVisible(), 'ideal-nozzle note shown')
 
   // Exit lip: drag up raises ε, mid-drag the lip stays under the pointer (frozen scale).
-  await p.getByRole('img', { name: /Nozzle cross-section/ }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await p.getByRole('img', { name: /Nozzle and plume/ }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const lip = await lipBox(p)
   await p.mouse.move(lip.x, lip.y)
   await p.mouse.down()
@@ -455,10 +457,131 @@ async function engineChecks(browser: Browser, base: string): Promise<void> {
 
   // Phone: the lip and its label stay inside the drawing.
   const phone = await openPage(browser, base, '/?calc=engine', 375, 'light')
-  const svg = await phone.page.getByRole('img', { name: /Nozzle cross-section/ }).boundingBox()
+  const svg = await phone.page.getByRole('img', { name: /Nozzle and plume/ }).boundingBox()
   const plip = await lipBox(phone.page)
   check(svg !== null && plip.x < svg.x + svg.width - 40, 'lip handle and label fit the drawing at 375px')
   await phone.page.close()
+}
+
+const FLOW_VIEW = 'svg[data-kind]'
+
+/** Shape checks on the combined nozzle and plume drawing, run in the page. */
+async function flowShape(page: Page) {
+  return page.evaluate((sel) => {
+    const svg = document.querySelector(sel)
+    if (!(svg instanceof SVGSVGElement)) return null
+    // No named inner functions here: tsx would wrap them in a helper the page does not have.
+    const bySide = ['1', '-1'].map((side) =>
+      [...svg.querySelectorAll(`[data-cell][data-side="${side}"]`)].map((p) => {
+        const parts = (p.getAttribute('d') ?? '').slice(1).split('L')
+        return [parts[0] ?? '', parts.at(-1) ?? '']
+      }),
+    )
+    const connected = bySide.every((ends) => ends.every((e, k, all) => k === 0 || e[0] === all[k - 1]?.[1]))
+    const upper = svg.querySelector('[data-boundary="upper"]')
+    let worstGap = 0
+    if (upper instanceof SVGPathElement) {
+      const len = upper.getTotalLength()
+      const samples = Array.from({ length: Math.ceil(len * 2) + 1 }, (_, k) => upper.getPointAtLength(k / 2))
+      for (const v of (svg.dataset['reflections'] ?? '').split(';').filter(Boolean)) {
+        const [x, y, tol] = v.split(',').map(Number)
+        const gap = Math.min(...samples.map((p) => Math.hypot(p.x - (x ?? 0), p.y - (y ?? 0)))) - (tol ?? 0)
+        worstGap = Math.max(worstGap, gap)
+      }
+    }
+    const lip = svg.querySelector('[data-lip] circle')
+    return {
+      kind: svg.dataset['kind'] ?? '',
+      cells: bySide[0]?.length ?? 0,
+      connected,
+      worstGap,
+      reflections: (svg.dataset['reflections'] ?? '').split(';').filter(Boolean).length,
+      machDisk: svg.querySelector('[data-mach-disk]') !== null,
+      originX: Number(svg.dataset['jetOrigin']?.split(',')[0]),
+      lipX: Number(lip?.getAttribute('cx')),
+      animating: svg.dataset['animating'] === 'true',
+    }
+  }, FLOW_VIEW)
+}
+
+/** Positions of the particles and the boundary, to tell whether anything moved. */
+const motionSnapshot = (page: Page) =>
+  page.evaluate(
+    (sel) =>
+      [...document.querySelectorAll(`${sel} [data-particles] line, ${sel} [data-boundary]`)]
+        .map((e) => ['x1', 'y1', 'x2', 'y2', 'd'].map((a) => e.getAttribute(a) ?? '').join(','))
+        .join('|'),
+    FLOW_VIEW,
+  )
+
+async function flowViewChecks(browser: Browser, base: string): Promise<void> {
+  console.log('Engine: nozzle and plume')
+  const cases = [
+    { name: 'over-expanded (default)', q: '', kind: 'overexpanded', cells: true, inside: false },
+    { name: 'under-expanded (20 km)', q: '&en.amb=alt&en.alt=20', kind: 'underexpanded', cells: true, inside: false },
+    { name: 'separated (ε 60)', q: '&en.eps=60', kind: 'separated', cells: true, inside: true },
+    { name: 'internal shock (pc 3)', q: '&en.pc=3', kind: 'internalShock', cells: false, inside: true },
+    { name: 'vacuum', q: '&en.amb=pa&en.pa=0', kind: 'vacuum', cells: false, inside: false },
+  ]
+  for (const [width, scheme] of [[1280, 'light'], [375, 'dark']] as const) {
+    for (const c of cases) {
+      const { page, errors } = await openPage(browser, base, `/?calc=engine${c.q}`, width, scheme)
+      await page.locator(FLOW_VIEW).scrollIntoViewIfNeeded()
+      const s = await flowShape(page)
+      const at = `${c.name} ${width} ${scheme}`
+      check(s?.kind === c.kind, `${at}: drawn as ${c.kind} (${s?.kind})`)
+      if (c.cells) {
+        check((s?.cells ?? 0) > 1 && s?.connected === true, `${at}: diamond lines connect end to end (${s?.cells} cells)`)
+        check((s?.reflections ?? 0) > 1 && (s?.worstGap ?? 99) <= 1, `${at}: every reflection touches the jet boundary (worst gap ${s?.worstGap.toFixed(2)} px)`)
+      } else {
+        check(s?.cells === 0, `${at}: no shock cells`)
+      }
+      if (c.inside) check((s?.originX ?? 0) < (s?.lipX ?? 0) - 4, `${at}: jet starts inside the nozzle (${s?.originX?.toFixed(0)} < lip ${s?.lipX?.toFixed(0)})`)
+      else if (c.kind !== 'vacuum') check(Math.abs((s?.originX ?? 0) - (s?.lipX ?? 0)) < 1, `${at}: jet starts at the lip`)
+      if (c.kind === 'separated') check(s?.machDisk === true, `${at}: strong over-expansion draws a Mach disk`)
+      check(errors.length === 0, `${at}: no console errors ${errors.join('; ')}`)
+      await page.close()
+    }
+  }
+
+  // Ideal: set pa to the exit pressure.
+  const ideal = await openPage(browser, base, '/?calc=engine', 1280, 'light')
+  const peRow = ideal.page.locator('dl > div').filter({ has: ideal.page.locator('dt[title="exit pressure"]') }).first()
+  const pe = Number.parseFloat(await peRow.locator('dd').innerText())
+  await ideal.page.goto(`${base}/?calc=engine&en.amb=pa&en.pa=${pe}`)
+  await ideal.page.locator(FLOW_VIEW).waitFor()
+  const si = await flowShape(ideal.page)
+  check(si?.kind === 'ideal' && si.cells === 0, `ideal (pa = pe = ${pe} kPa): straight jet, no shock cells (${si?.kind})`)
+  await ideal.page.close()
+
+  // Motion: runs on screen, pauses off screen, and is static under reduced motion.
+  const moving = await openPage(browser, base, '/?calc=engine', 1280, 'light')
+  await moving.page.locator(FLOW_VIEW).scrollIntoViewIfNeeded()
+  await moving.page.waitForTimeout(300)
+  const m0 = await motionSnapshot(moving.page)
+  await moving.page.waitForTimeout(400)
+  check((await flowShape(moving.page))?.animating === true && (await motionSnapshot(moving.page)) !== m0, 'particles and boundary move while on screen')
+  const diamonds0 = await moving.page.locator(`${FLOW_VIEW} [data-cell]`).evaluateAll((ps) => ps.map((p) => p.getAttribute('d')).join('|'))
+  await moving.page.waitForTimeout(300)
+  const diamonds1 = await moving.page.locator(`${FLOW_VIEW} [data-cell]`).evaluateAll((ps) => ps.map((p) => p.getAttribute('d')).join('|'))
+  check(diamonds0 === diamonds1, 'shock diamonds stay put while the flow moves')
+  await moving.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await moving.page.waitForTimeout(300)
+  const off = await motionSnapshot(moving.page)
+  await moving.page.waitForTimeout(300)
+  check((await flowShape(moving.page))?.animating === false && (await motionSnapshot(moving.page)) === off, 'animation pauses off screen')
+  await moving.page.close()
+
+  for (const width of [1280, 375]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' })
+    const still = await ctx.newPage()
+    await still.goto(`${base}/?calc=engine`)
+    await still.locator(FLOW_VIEW).scrollIntoViewIfNeeded()
+    const r0 = await motionSnapshot(still)
+    await still.waitForTimeout(500)
+    check((await flowShape(still))?.animating === false && (await motionSnapshot(still)) === r0, `reduced motion ${width}px: nothing moves`)
+    await ctx.close()
+  }
 }
 
 async function main(): Promise<void> {
@@ -473,6 +596,7 @@ async function main(): Promise<void> {
     await inletChecks(browser, base)
     await reflectChecks(browser, base)
     await engineChecks(browser, base)
+    await flowViewChecks(browser, base)
   } finally {
     await browser.close()
     await server.close()
