@@ -1,6 +1,6 @@
 # Project notes
 
-Status as of 2026-12-18. Read this before starting work; update it when the status changes.
+Status as of 2026-12-19. Read this before starting work; update it when the status changes.
 
 ## What's built
 
@@ -85,7 +85,7 @@ Field text is stored as typed, so invalid input round-trips with its error. (In 
 **Tests:** 780 (Vitest), with 100% coverage on `src/physics`, which is unchanged by the inlet. `npm run verify:ui` passes. It sweeps both inlet modes at 1280 and 375 px in light and dark, runs 12 ramp-series checks and 31 reflect and mode-switching checks (including reload, a θ drag into failure, the failed-shock explanation, and the cowl geometry at rest, mid-drag and at 375 px), and checks that every calculator tab is on screen.
 In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:ui`.
 
-**Phase 2, rocket engine tab (on `feat/rocket-engine`, PR open, awaiting review).** Spec `docs/superpowers/specs/2026-12-18-rocket-engine-design.md`, plan `docs/superpowers/plans/2026-12-18-rocket-engine.md`.
+**Phase 2, rocket engine tab (complete).** Merged into `main` from `feat/rocket-engine` (PR #4, merge commit d9c8289, 2026-12-19); the remote branch is deleted. Lint, typecheck and `npm test` (950) pass on `main`. Spec `docs/superpowers/specs/2026-12-18-rocket-engine-design.md`, plan `docs/superpowers/plans/2026-12-18-rocket-engine.md`.
 
 | Path | Contents |
 |---|---|
@@ -249,7 +249,7 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
 1. **Decisions for you:**
    - If you want ideas from `ui-local` (e.g. weak and strong solutions side by side, or the porthole views), port them deliberately; the branches are not meant to be merged.
 2. **Small follow-ups:** the remaining review cleanups in open issue 4; optional `prefers-color-scheme` change listener in `useTheme` (it follows the OS only at load); a "copy link" button next to the tabs (the URL already holds the state).
-3. **Phase 2:** review and merge the rocket engine PR. Future work there: optional vehicle masses (dry and propellant) for burn time and Δv; a shifting-equilibrium expansion on the real-gas core (below).
+3. **Phase 2 (merged).** Future work: optional vehicle masses (dry and propellant) for burn time and Δv; a shifting-equilibrium expansion on the real-gas core (below).
 4. **Future work:** the real-gas modules (below).
 
 ## Future work: real-gas modules
