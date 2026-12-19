@@ -90,13 +90,21 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
 | Path | Contents |
 |---|---|
 | `scripts/cea_engine_grid.py` | NASA CEA (pip `cea` 3.3.4) sweep over O/F × pc for six propellants; writes the JSON below plus a midpoint fixture |
-| `src/features/engine/data/cea-propellants.json` | Tc, MW, frozen and equilibrium γ, CEA vacuum Isp at ε 40, stoichiometric O/F, bulk density (67 kB, 25 kB gzipped) |
+| `src/features/engine/data/cea-propellants.json` | Tc, MW, frozen and equilibrium γ, CEA vacuum Isp at ε 40, stoichiometric O/F, bulk density (85 kB, 32 kB gzipped) |
 | `src/physics/atmosphere.ts` | 1976 US Standard Atmosphere, 0–86 km |
 | `src/physics/interpolate.ts` | grid `locate` and `bilinear` (exact at nodes; log axes) |
 | `src/physics/nozzle.ts` | `cStar`, `divergenceFactor`, `optimumAreaRatio`, `flowAtArea`, `solveNozzle` (choked/unchoked, regimes, Summerfield, closed-form internal shock) |
 | `src/features/engine/` | `propellants.ts` (bilinear in O/F and ln pc), `text.ts` (field-attributed validation), `sweeps.ts`, `useEngine.ts`, `inputs/`, `views/` |
 
-- **Propellants:** LOX/LH2, LOX/RP-1, LOX/CH4, N2O4/MMH, N2O/HTPB (hybrid) and APCP (solid, no O/F). Grid: 21 O/F points × 14 pc values (1–400 bar). Outside the grid is an inline error, never extrapolated.
+- **Propellants:** LOX/LH2, LOX/RP-1, LOX/CH4, N2O4/MMH, N2O/HTPB (hybrid) and APCP (solid, no O/F). Grid: 14 pc values (1–400 bar) by evenly spaced O/F values. Outside the grid is an inline error, never extrapolated.
+  - **O/F ranges:**
+    - LOX/LH2 3–10.5 (31 points)
+    - LOX/RP-1 1.5–4.5 (31)
+    - LOX/CH4 2–5.25 (27)
+    - N2O4/MMH 1–3.3 (24)
+    - N2O/HTPB 3–10 (21)
+  - **Oxidizer-rich extension:** the liquids run past stoichiometric to at least 1.3 × CEA's stoichiometric O/F, in whole steps of the original spacing, so the original nodes are still exact. N2O/HTPB already passed stoichiometric (8.46), so it was not extended.
+  - **UI:** the O/F slider and both O/F charts shade the region past stoichiometric, with the note "Oxidizer-rich: lower Isp and very corrosive; main chambers run fuel-rich."
 - **Views:** readout (performance, exit, chamber gas, CEA comparison), regime sentence, one nozzle-and-plume drawing (below), pressure along the nozzle, sweeps (Isp/Tc vs O/F, thrust/Isp vs altitude, Isp vs ε) and a propellant comparison table. Lazy-loaded tab.
 - **Accuracy:** interpolation within 0.22 % of CEA at grid midpoints (55 points); app frozen vacuum Isp 0.8–2.5 % above CEA frozen; equilibrium mode (perfect gas at the chamber's equilibrium γ) −3.1 % to +5.4 % of CEA equilibrium. RS-25-like vacuum Isp is in the 450s, Merlin-like sea-level Isp 280–310 s. The UI says ideal results run high.
 - **URL keys:** `en.p`, `en.of`, `en.pc`, `en.thr`, `en.am` (eps/ae), `en.eps`, `en.ae`, `en.at`, `en.a`, `en.eta`, `en.x` (frozen/equilibrium), `en.tc` (override), `en.ctc`/`en.cg`/`en.cmw`/`en.crho` (custom), `en.amb` (alt/pa), `en.alt`, `en.pa`, `en.shade`.
@@ -110,7 +118,7 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
     - `views/ripple.ts` holds the travelling ripple.
   - **Motion** comes from `src/hooks/useAnimationFrames.ts`. It runs only while the drawing is on screen, is static under reduced motion, and writes straight to the DOM each frame.
   - **The exit lip** still drags and takes ↑/↓.
-- **Tests:** 946 (Vitest), 100 % coverage on `src/physics`. `npm run verify:ui` covers:
+- **Tests:** 950 (Vitest), 100 % coverage on `src/physics`. `npm run verify:ui` covers:
   - **Pages:** engine, engine-shock, engine-vacuum, engine-separated and engine-under, at 1280 and 375 px in both themes.
   - **Inputs:** lip drag and keys, pc errors, the unchoked notice and its clearing in vacuum, internal shock, altitude, and the solid's missing O/F field.
   - **Nozzle-and-plume checks:**
@@ -234,7 +242,7 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
     - On first load the shaded regions glide briefly from the pre-font-load layout (CSS `d` transition); the geometry is right once settled.
     - The θ slider bottoms out at 0.5°, so a typed θ below that shows the slider at 0.5.
 
-12. **Engine bundle:** the lazy `EngineCalculator` chunk is 123.3 kB (47.0 kB gzipped), most of it the CEA table.
+12. **Engine bundle:** the lazy `EngineCalculator` chunk is 142.8 kB (54.6 kB gzipped), most of it the CEA table.
 13. **Deferred minors from the engine review:** the propellant comparison runs one solve per propellant on every engine change (memoized, but not in a worker); the lip drag duplicates the inlet's hand-rolled drag code; the text model and nozzle geometry were written before their tests rather than strictly test-first; the nozzle-and-plume view rebuilds its jet and motion models on every render (cheap, but not memoized), and the shock-train SVG paths are not memoized either.
 
 ## Next steps (in order)

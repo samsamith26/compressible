@@ -37,6 +37,8 @@ export interface LineChartProps {
   readonly hLines?: readonly { readonly y: number; readonly label: string }[]
   /** Vertical reference lines. */
   readonly vLines?: readonly { readonly x: number; readonly label: string }[]
+  /** A lightly shaded x range (to the right edge), behind the line, with an optional label at its top. */
+  readonly xBand?: { readonly from: number; readonly label?: string }
   readonly formatX?: (x: number) => string
   readonly formatY?: (y: number) => string
   /** Hide the x axis labels (for the upper panel of a stacked pair). */
@@ -111,6 +113,16 @@ export function LineChart(props: LineChartProps) {
           )}
         </g>
         <AxisLeft ticks={yTicks} scale={y} gridLength={inner.width} title={props.yTitle} />
+        {props.xBand === undefined || props.xBand.from >= xDomain[1] ? null : (
+          <g data-band="">
+            <rect x={x(Math.max(xDomain[0], props.xBand.from))} y={0} width={inner.width - x(Math.max(xDomain[0], props.xBand.from))} height={inner.height} className="fill-ink/[0.06]" />
+            {props.xBand.label === undefined ? null : (
+              <text x={x(Math.max(xDomain[0], props.xBand.from)) + 5} y={12} className="fill-muted text-[11px] [paint-order:stroke] stroke-panel stroke-[3px]">
+                {props.xBand.label}
+              </text>
+            )}
+          </g>
+        )}
         {hLines.map((h) => (
           <g key={h.label}>
             <line x1={0} x2={inner.width} y1={y(h.y)} y2={y(h.y)} className="stroke-down" strokeDasharray="5 4" strokeWidth={1.5} />

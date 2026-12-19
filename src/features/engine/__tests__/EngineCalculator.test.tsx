@@ -82,4 +82,19 @@ describe('Engine tab', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Pressure' }))
     expect(param('en.amb')).toBe('pa')
   })
+
+  it('shades the oxidizer-rich side past stoichiometric in the slider and both O/F charts, with a note', () => {
+    const { container } = open()
+    expect(container.querySelectorAll('[data-band]').length).toBe(2)
+    expect(container.querySelector('[data-ox-rich]')).not.toBeNull()
+    expect(screen.getAllByText(/Oxidizer-rich: lower Isp and very corrosive; main chambers run fuel-rich./).length).toBe(2)
+    expect(screen.getByText('oxidizer-rich')).toBeTruthy()
+  })
+
+  it('has no oxidizer-rich shading for the solid', () => {
+    const { container } = open('&en.p=apcp')
+    expect(container.querySelector('[data-band]')).toBeNull()
+    expect(container.querySelector('[data-ox-rich]')).toBeNull()
+    expect(screen.queryByText(/Oxidizer-rich:/)).toBeNull()
+  })
 })

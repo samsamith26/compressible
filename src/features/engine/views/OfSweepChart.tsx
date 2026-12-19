@@ -1,6 +1,7 @@
 import { useElementWidth } from '@/hooks/useElementWidth'
 import { formatValue } from '@/lib/format'
 import type { OfPoint } from '../sweeps'
+import { OX_RICH_NOTE } from '../oxRich'
 import { LineChart, type ChartMarker } from './LineChart'
 
 interface OfSweepChartProps {
@@ -21,6 +22,7 @@ export function OfSweepChart({ points, current, peak, stoich, stale }: OfSweepCh
   const close = peak !== null && Math.abs(peak.of - now.of) < 0.15 * span
   if (peak !== null) ispMarkers.push({ x: peak.of, y: peak.isp, label: `peak ${formatValue(peak.of, 3)}`, tone: 'down', labelBelow: close })
   const vLines = stoich === null ? [] : [{ x: stoich, label: 'stoich' }]
+  const oxRich = stoich !== null && stoich < (points.at(-1)?.of ?? -Infinity)
   return (
     <div ref={ref} className="grid">
       <LineChart
@@ -32,6 +34,7 @@ export function OfSweepChart({ points, current, peak, stoich, stale }: OfSweepCh
         yTitle="Isp (s)"
         markers={ispMarkers}
         vLines={vLines}
+        {...(oxRich && stoich !== null ? { xBand: { from: stoich, label: 'oxidizer-rich' } } : {})}
         hideXAxis
         stale={stale}
       />
@@ -44,9 +47,11 @@ export function OfSweepChart({ points, current, peak, stoich, stale }: OfSweepCh
         yTitle="Tc (K)"
         markers={[{ x: now.of, y: now.tc, label: `${formatValue(now.tc, 4)} K`, tone: 'up' }]}
         vLines={vLines}
+        {...(oxRich && stoich !== null ? { xBand: { from: stoich } } : {})}
         formatY={(v) => formatValue(v, 4)}
         stale={stale}
       />
+      {oxRich ? <p className="px-1 pt-1 text-xs text-muted">{OX_RICH_NOTE}</p> : null}
     </div>
   )
 }
