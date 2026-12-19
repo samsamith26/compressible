@@ -97,10 +97,28 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
 | `src/features/engine/` | `propellants.ts` (bilinear in O/F and ln pc), `text.ts` (field-attributed validation), `sweeps.ts`, `useEngine.ts`, `inputs/`, `views/` |
 
 - **Propellants:** LOX/LH2, LOX/RP-1, LOX/CH4, N2O4/MMH, N2O/HTPB (hybrid) and APCP (solid, no O/F). Grid: 21 O/F points × 14 pc values (1–400 bar). Outside the grid is an inline error, never extrapolated.
-- **Views:** readout (performance, exit, chamber gas, CEA comparison), regime sentence, shaded nozzle with a draggable and keyboard-operable lip, plume schematic, pressure along the nozzle, sweeps (Isp/Tc vs O/F, thrust/Isp vs altitude, Isp vs ε) and a propellant comparison table. Lazy-loaded tab.
+- **Views:** readout (performance, exit, chamber gas, CEA comparison), regime sentence, one nozzle-and-plume drawing (below), pressure along the nozzle, sweeps (Isp/Tc vs O/F, thrust/Isp vs altitude, Isp vs ε) and a propellant comparison table. Lazy-loaded tab.
 - **Accuracy:** interpolation within 0.22 % of CEA at grid midpoints (55 points); app frozen vacuum Isp 0.8–2.5 % above CEA frozen; equilibrium mode (perfect gas at the chamber's equilibrium γ) −3.1 % to +5.4 % of CEA equilibrium. RS-25-like vacuum Isp is in the 450s, Merlin-like sea-level Isp 280–310 s. The UI says ideal results run high.
 - **URL keys:** `en.p`, `en.of`, `en.pc`, `en.thr`, `en.am` (eps/ae), `en.eps`, `en.ae`, `en.at`, `en.a`, `en.eta`, `en.x` (frozen/equilibrium), `en.tc` (override), `en.ctc`/`en.cg`/`en.cmw`/`en.crho` (custom), `en.amb` (alt/pa), `en.alt`, `en.pa`, `en.shade`.
-- **Tests:** 897 (Vitest), 100 % coverage on `src/physics`. `npm run verify:ui` adds engine, engine-shock and engine-vacuum pages at 1280 and 375 px in both themes, plus lip drag and keys, pc errors, unchoked notice and its clearing in vacuum, internal shock, altitude, and the solid's missing O/F field.
+- **Nozzle and plume** (`views/NozzleFlowView.tsx`):
+  - **What it shows:** the real conical contour (to scale) and a schematic plume in one frame, shaded continuously by M, p/pc or T/Tc.
+  - **Where the jet starts:** at the lip, at the Summerfield separation point, or at an internal normal shock.
+  - **Pure models, all unit-tested:**
+    - `views/jet.ts` holds the continuous shock train, the boundary, fans, Mach disk and the flow along the jet.
+    - `views/flowPath.ts` holds the stations and particle transit times.
+    - `views/flowMotion.ts` holds the frame fit, the rippled edges, the particles and the noise tile.
+    - `views/ripple.ts` holds the travelling ripple.
+  - **Motion** comes from `src/hooks/useAnimationFrames.ts`. It runs only while the drawing is on screen, is static under reduced motion, and writes straight to the DOM each frame.
+  - **The exit lip** still drags and takes ↑/↓.
+- **Tests:** 946 (Vitest), 100 % coverage on `src/physics`. `npm run verify:ui` covers:
+  - **Pages:** engine, engine-shock, engine-vacuum, engine-separated and engine-under, at 1280 and 375 px in both themes.
+  - **Inputs:** lip drag and keys, pc errors, the unchoked notice and its clearing in vacuum, internal shock, altitude, and the solid's missing O/F field.
+  - **Nozzle-and-plume checks:**
+    - diamond lines connect and touch the boundary;
+    - each regime is drawn as expected, including ideal;
+    - motion runs on screen, pauses off screen and is static under reduced motion;
+    - the diamonds stand still;
+    - unchoked particles move.
 
 ## Decisions
 
@@ -177,6 +195,18 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
   - Switching ε ↔ exit area or altitude ↔ pressure carries the same engine across instead of resetting.
   - The single-hue shading ramp moved from the inlet feature to `src/lib/sequential.ts`.
   - Unchoked nozzles are drawn as subsonic throughout (a virtual sonic area below the throat).
+  - **Plume schematic:**
+    - **Mismatch strength** is s = |log10(pj/pa)|, where pj is the pressure where the jet starts (1 in vacuum).
+    - **Mach disk:** replaces the first crossing at s ≥ 0.3 when over-expanded (so every separated jet has one) and s ≥ 0.5 when under-expanded.
+    - **Cells:** each is 16 % shorter and 38 % weaker than the last. The first cell's length is about 1.3·rj·√(Mj² − 1), kept within 20–42 % of the plume length.
+    - **Pinch and bulge** scale with s^0.6.
+    - **Flow along the jet** is isentropic with a pressure that swings around pa and decays from cell to cell.
+  - **After an internal normal shock**, the jet starts at the shock (treated as shock-induced separation). The region between the jet and the wall is left unshaded as dead air.
+  - **Motion scale:**
+    - **Particles:** 3000 m/s crosses 30 % of the drawing's width per second, and speeds are proportional to the local velocity.
+    - **Ripples and texture** convect at 0.5·ve.
+    - **Crowding:** only every fourth particle shows in the slow chamber; the rest fade in through the converging section.
+  - **New `--shock` colour token:** shock lines over the blue shading use a lighter amber in light mode. The `--down` amber reads brown on the dark end of the ramp.
 
 ## Open issues
 1. ~~PR not merged~~: physics and UI are merged into `main`.
@@ -204,8 +234,8 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
     - On first load the shaded regions glide briefly from the pre-font-load layout (CSS `d` transition); the geometry is right once settled.
     - The θ slider bottoms out at 0.5°, so a typed θ below that shows the slider at 0.5.
 
-12. **Engine bundle:** the lazy `EngineCalculator` chunk is 112.6 kB (42.5 kB gzipped), most of it the CEA table.
-13. **Deferred minors from the engine review:** the propellant comparison runs one solve per propellant on every engine change (memoized, but not in a worker); the lip drag duplicates the inlet's hand-rolled drag code; the text model and nozzle geometry were written before their tests rather than strictly test-first.
+12. **Engine bundle:** the lazy `EngineCalculator` chunk is 123.3 kB (47.0 kB gzipped), most of it the CEA table.
+13. **Deferred minors from the engine review:** the propellant comparison runs one solve per propellant on every engine change (memoized, but not in a worker); the lip drag duplicates the inlet's hand-rolled drag code; the text model and nozzle geometry were written before their tests rather than strictly test-first; the nozzle-and-plume view rebuilds its jet and motion models on every render (cheap, but not memoized), and the shock-train SVG paths are not memoized either.
 
 ## Next steps (in order)
 1. **Decisions for you:**
