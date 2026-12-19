@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { lazy, Suspense, type ComponentType } from 'react'
 import { Footer } from '@/components/layout/Footer'
 import { ThemeToggle } from '@/components/layout/ThemeToggle'
 import { Wordmark } from '@/components/layout/Wordmark'
@@ -9,11 +9,15 @@ import { NormalShockCalculator } from '@/features/normal-shock/NormalShockCalcul
 import { ObliqueCalculator } from '@/features/oblique-shock/ObliqueCalculator'
 import { CALCULATORS, useCalculatorTab, type CalculatorId } from '@/hooks/useCalculatorTab'
 
-const VIEWS: Readonly<Record<CalculatorId, () => ReactElement>> = {
+// The Engine tab carries the CEA propellant tables, so it loads on first visit.
+const EngineCalculator = lazy(() => import('@/features/engine/EngineCalculator').then((m) => ({ default: m.EngineCalculator })))
+
+const VIEWS: Readonly<Record<CalculatorId, ComponentType>> = {
   isentropic: IsentropicCalculator,
   normal: NormalShockCalculator,
   oblique: ObliqueCalculator,
   inlet: InletCalculator,
+  engine: EngineCalculator,
 }
 
 export function App() {
@@ -41,7 +45,9 @@ export function App() {
           return (
             <TabsContent key={c.id} value={c.id}>
               <h1 className="mb-6 text-2xl font-semibold tracking-tight sm:text-3xl">{c.title}</h1>
-              <View />
+              <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
+                <View />
+              </Suspense>
             </TabsContent>
           )
         })}

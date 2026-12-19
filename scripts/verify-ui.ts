@@ -23,6 +23,9 @@ const PAGES = [
   { name: 'oblique', path: '/?calc=oblique' },
   { name: 'inlet', path: '/?calc=inlet' },
   { name: 'inlet-reflect', path: '/?calc=inlet&in.mode=reflect' },
+  { name: 'engine', path: '/?calc=engine' },
+  { name: 'engine-shock', path: '/?calc=engine&en.pc=3' },
+  { name: 'engine-vacuum', path: '/?calc=engine&en.p=lox-lh2&en.of=6&en.pc=206&en.eps=69&en.amb=pa&en.pa=0' },
 ] as const
 
 let failures = 0
@@ -373,6 +376,91 @@ async function reflectChecks(browser: Browser, base: string): Promise<void> {
   await closed.page.close()
 }
 
+const param = (page: Page, key: string) => page.evaluate((k) => new URLSearchParams(window.location.search).get(k), key)
+
+async function lipBox(page: Page) {
+  const handle = page.getByRole('slider', { name: /Nozzle exit lip/ })
+  await handle.scrollIntoViewIfNeeded()
+  const box = await handle.locator('circle').last().boundingBox()
+  if (box === null) throw new Error('no lip handle')
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+async function engineChecks(browser: Browser, base: string): Promise<void> {
+  console.log('Engine')
+  // The CEA tables load with the Engine tab only.
+  const iso = await openPage(browser, base, '/?calc=isentropic', 1280, 'light')
+  const loaded = await iso.page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name))
+  check(!loaded.some((n) => /EngineCalculator/.test(n)), 'Engine tab is not loaded with the other tabs')
+  await iso.page.getByRole('tab', { name: /Rocket engine|Engine/ }).click()
+  await iso.page.getByText('Engine performance').waitFor()
+  check(true, 'Engine tab loads on first visit')
+  await iso.page.close()
+
+  const { page: p, errors } = await openPage(browser, base, '/?calc=engine', 1280, 'light')
+  check(await p.getByText('Over-expanded.').isVisible(), 'default engine is over-expanded at sea level')
+  const isp = Number.parseFloat(await readout(p, 'Isp'))
+  check(isp >= 280 && isp <= 310, `default (Merlin-like) sea-level Isp in 280–310 s (${isp})`)
+  check(await p.getByText(/Ideal-nozzle results run a few percent above real engines/).isVisible(), 'ideal-nozzle note shown')
+
+  // Exit lip: drag up raises ε, mid-drag the lip stays under the pointer (frozen scale).
+  await p.getByRole('img', { name: /Nozzle cross-section/ }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const lip = await lipBox(p)
+  await p.mouse.move(lip.x, lip.y)
+  await p.mouse.down()
+  await p.mouse.move(lip.x, lip.y - 30, { steps: 6 })
+  const mid = await lipBox(p)
+  check(Math.abs(mid.y - (lip.y - 30)) < 3, `lip follows the pointer mid-drag (Δy ${Math.round(mid.y - (lip.y - 30))} px)`)
+  await p.mouse.up()
+  const dragged = Number(await param(p, 'en.eps'))
+  check(dragged > 16, `dragging the lip up raises ε (16 → ${dragged})`)
+  check((await p.getByRole('textbox', { name: /^ε/ }).inputValue()) === String(dragged), 'ε field follows the drag')
+  const handle = p.getByRole('slider', { name: /Nozzle exit lip/ })
+  await handle.focus()
+  await handle.press('ArrowDown')
+  check(Number(await param(p, 'en.eps')) < dragged, 'ArrowDown on the lip lowers ε')
+
+  // Inline validation.
+  const pc = p.getByRole('textbox', { name: /^pc/ })
+  await pc.fill('0')
+  check((await pc.getAttribute('aria-invalid')) === 'true', 'invalid pc marks the field')
+  check(await p.getByText('pc must be greater than 0 and at most 1000 bar').isVisible(), 'pc error shown inline')
+  await pc.fill('500')
+  check(await p.getByText(/between 1 and 400 bar \(the CEA table/).isVisible(), 'pc outside the CEA grid is an inline error')
+
+  // Unchoked at 1 bar at sea level; choked in vacuum.
+  await pc.fill('1')
+  check(await p.getByText('The throat is not choked.', { exact: true }).isVisible(), 'unchoked notice at pc 1 bar, sea level')
+  await p.getByRole('radio', { name: 'Pressure' }).click()
+  await p.getByRole('textbox', { name: /^pa/ }).fill('0')
+  check(!(await p.getByText('The throat is not choked.', { exact: true }).isVisible()), 'notice clears in vacuum')
+  check(await p.getByText('Under-expanded.').isVisible(), 'vacuum is under-expanded')
+
+  // Internal shock.
+  await p.getByRole('textbox', { name: /^pa/ }).fill('101.325')
+  await pc.fill('3')
+  check(await p.getByText('Normal shock inside the nozzle.').isVisible(), 'pc 3 bar at sea level puts a normal shock in the nozzle')
+  check((await p.locator('svg text', { hasText: 'normal shock' }).count()) >= 2, 'shock drawn in the nozzle and the pressure chart')
+
+  // Altitude raises Isp; the solid hides O/F.
+  await pc.fill('100')
+  await p.getByRole('radio', { name: 'Altitude' }).click()
+  await p.getByRole('textbox', { name: /^h/ }).fill('20')
+  check(Number.parseFloat(await readout(p, 'Isp')) > isp, 'Isp rises at 20 km')
+  await p.getByRole('combobox', { name: 'Propellant' }).selectOption('apcp')
+  check((await p.getByRole('textbox', { name: /^O\/F/ }).count()) === 0, 'solid propellant has no O/F field')
+  check(errors.length === 0, `no console errors during engine checks ${errors.join('; ')}`)
+  await p.screenshot({ path: join(OUT, 'engine-after-checks.png'), fullPage: true })
+  await p.close()
+
+  // Phone: the lip and its label stay inside the drawing.
+  const phone = await openPage(browser, base, '/?calc=engine', 375, 'light')
+  const svg = await phone.page.getByRole('img', { name: /Nozzle cross-section/ }).boundingBox()
+  const plip = await lipBox(phone.page)
+  check(svg !== null && plip.x < svg.x + svg.width - 40, 'lip handle and label fit the drawing at 375px')
+  await phone.page.close()
+}
+
 async function main(): Promise<void> {
   mkdirSync(OUT, { recursive: true })
   const server = await preview({ preview: { port: 4174, strictPort: true }, logLevel: 'warn' })
@@ -384,6 +472,7 @@ async function main(): Promise<void> {
     await behaviourChecks(browser, base)
     await inletChecks(browser, base)
     await reflectChecks(browser, base)
+    await engineChecks(browser, base)
   } finally {
     await browser.close()
     await server.close()

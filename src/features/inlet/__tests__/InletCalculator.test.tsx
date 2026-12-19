@@ -35,8 +35,8 @@ function cell(row: HTMLElement, column: number): string {
 }
 
 describe('InletCalculator', () => {
-  it('is registered as the fourth calculator tab', () => {
-    expect(CALCULATORS.map((c) => c.id)).toEqual(['isentropic', 'normal', 'oblique', 'inlet'])
+  it('is registered as the fourth calculator tab, before Engine', () => {
+    expect(CALCULATORS.map((c) => c.id)).toEqual(['isentropic', 'normal', 'oblique', 'inlet', 'engine'])
   })
 
   it('shows one table row per region for the default three-ramp inlet', () => {
