@@ -1,5 +1,6 @@
 /** One-line descriptions of the plume drawing for each regime. */
 
+import { SUMMERFIELD } from '@/physics'
 import type { PlumeKind } from './plume'
 
 export const STANDING_WAVES = 'Shock diamonds are standing waves: the gas flows through them while they stay put.'
@@ -19,7 +20,7 @@ export function plumeCaption(kind: PlumeKind, machDisk: boolean): string {
         ? 'Strongly over-expanded: the lip shocks meet in a Mach disk, then the jet pinches into shock diamonds.'
         : 'Over-expanded: oblique shocks at the lip pinch the jet into a chain of shock diamonds.'
     case 'separated':
-      return 'Separated (approximate): the flow leaves the wall where its pressure falls to 0.4 pa, and the jet starts there, narrower than the exit.'
+      return `Separated (approximate): the flow leaves the wall where its pressure falls to ${SUMMERFIELD} pa, and the jet starts there, narrower than the exit.`
     case 'internalShock':
       return 'Normal shock inside the nozzle: the flow separates at the shock and leaves subsonic, with no shock cells.'
   }

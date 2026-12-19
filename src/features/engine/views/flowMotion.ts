@@ -4,6 +4,7 @@
  * are pure, so a static frame (reduced motion) is simply t = 0.
  */
 
+import { R_UNIVERSAL } from '@/physics'
 import { flowStations, radiusAt, transit, xAtTau, type Station, type Transit } from './flowPath'
 import type { FlowAt } from './flowModel'
 import type { Jet } from './jet'
@@ -88,6 +89,11 @@ export interface MotionInput {
 }
 
 const fract = (v: number) => v - Math.floor(v)
+
+/** Stagnation speed of sound √(γ R Tc_eff), m/s, with c* efficiency η applied as Tc_eff = η² Tc. */
+export function stagnationSoundSpeed(gamma: number, molarMass: number, tc: number, eta: number): number {
+  return Math.sqrt(((gamma * R_UNIVERSAL) / molarMass) * tc * eta * eta)
+}
 
 export function motionModel(m: MotionInput): Motion {
   const stations = flowStations(m.contour, m.nozzle, m.jet)

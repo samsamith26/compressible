@@ -155,7 +155,7 @@ export function NozzleFlowView(props: NozzleFlowViewProps) {
         width={width}
         height={f.height}
         viewBox={`0 0 ${width} ${f.height}`}
-        role="img"
+        role="group"
         aria-label={`Nozzle and plume, ε ${formatValue(eps, 4)}, shaded by ${SHADE_LABEL[shade]}. ${caption ?? 'The throat is not choked: no plume.'}`}
         data-kind={kind ?? 'unchoked'}
         data-animating={String(animating)}
@@ -188,7 +188,8 @@ export function NozzleFlowView(props: NozzleFlowViewProps) {
         {/* Flow inside the nozzle, up to where the jet leaves the wall. */}
         <path d={interior} fill={`url(#${ids.shade})`} stroke={`url(#${ids.shade})`} strokeWidth={1.2} />
 
-        <g mask={`url(#${ids.fade})`}>
+        {/* The tail fade applies only to a plume; without one it would hide the particles. */}
+        <g mask={jet === null ? undefined : `url(#${ids.fade})`}>
           {/* The jet: fill and texture clipped to the rippling boundary. */}
           <g clipPath={`url(#${ids.clip})`}>
             {jet === null ? null : (
@@ -297,11 +298,15 @@ export function NozzleFlowView(props: NozzleFlowViewProps) {
         )}
       </svg>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted">
-        <span>Shaded by {SHADE_LABEL[shade]}</span>
-        <span className="num">{formatValue(shade === 'p' ? Math.exp(lo) : lo, 3)}</span>
-        <span aria-hidden="true" className="h-2.5 w-28 rounded-sm" style={{ background: `linear-gradient(to right, ${c0}, ${c1})` }} />
-        <span className="num">{formatValue(shade === 'p' ? Math.exp(hi) : hi, 3)}</span>
-        {shade === 'p' ? <span>(log scale)</span> : null}
+        {values.length === 0 ? null : (
+          <>
+            <span>Shaded by {SHADE_LABEL[shade]}</span>
+            <span className="num">{formatValue(shade === 'p' ? Math.exp(lo) : lo, 3)}</span>
+            <span aria-hidden="true" className="h-2.5 w-28 rounded-sm" style={{ background: `linear-gradient(to right, ${c0}, ${c1})` }} />
+            <span className="num">{formatValue(shade === 'p' ? Math.exp(hi) : hi, 3)}</span>
+            {shade === 'p' ? <span>(log scale)</span> : null}
+          </>
+        )}
         {contour.notToScale ? <span>Half-angle drawn at 6°: length not to scale.</span> : null}
         {jet === null ? null : <span>Plume: schematic, not to scale.</span>}
       </div>

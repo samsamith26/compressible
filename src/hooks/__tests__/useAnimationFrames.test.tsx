@@ -80,6 +80,29 @@ describe('useAnimationFrames', () => {
     expect(onFrame).toHaveBeenLastCalledWith(expect.closeTo(0.1, 9))
   })
 
+  it('returns to the rest frame (t = 0) when motion is turned off', () => {
+    stubBrowser(false)
+    let listener: () => void = () => {}
+    let reduce = false
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return reduce
+      },
+      addEventListener: (_: string, l: () => void) => {
+        listener = l
+      },
+      removeEventListener: () => {},
+    }))
+    const onFrame = vi.fn()
+    render(<Probe onFrame={onFrame} />)
+    act(() => ioCallback([{ isIntersecting: true }]))
+    step(0)
+    step(50)
+    reduce = true
+    act(() => listener())
+    expect(onFrame).toHaveBeenLastCalledWith(0)
+  })
+
   it('never animates under prefers-reduced-motion', () => {
     stubBrowser(true)
     const onFrame = vi.fn()
@@ -87,6 +110,7 @@ describe('useAnimationFrames', () => {
     act(() => ioCallback([{ isIntersecting: true }]))
     step(1000)
     expect(container.firstElementChild?.getAttribute('data-animating')).toBe('false')
-    expect(onFrame).not.toHaveBeenCalled()
+    // Only ever the rest frame.
+    expect(onFrame.mock.calls.every(([t]) => t === 0)).toBe(true)
   })
 })

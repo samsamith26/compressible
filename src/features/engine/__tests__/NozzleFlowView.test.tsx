@@ -22,7 +22,7 @@ afterEach(() => {
 function view(search = ''): SVGSVGElement {
   window.history.replaceState(null, '', `/?calc=engine${search}`)
   render(<EngineCalculator />)
-  const svg = screen.getByRole('img', { name: /Nozzle and plume/ })
+  const svg = screen.getByRole('group', { name: /Nozzle and plume/ })
   if (!(svg instanceof SVGSVGElement)) throw new Error('expected the svg')
   return svg
 }
@@ -93,6 +93,14 @@ describe('combined nozzle and plume view', () => {
     const svg = view('&en.pc=1')
     expect(svg.dataset['kind']).toBe('unchoked')
     expect(svg.querySelector('[data-jet]')).toBeNull()
+    // Without a plume there is no tail to fade, so nothing hides the particles.
+    expect(svg.querySelector('[data-particles]')?.closest('[mask]')).toBeNull()
+  })
+
+  it('exposes the exit lip as a slider inside a labelled group, not an image', () => {
+    view()
+    expect(screen.getByRole('group', { name: /Nozzle and plume/ })).toBeTruthy()
+    expect(screen.getByRole('slider', { name: /Nozzle exit lip/ }).getAttribute('aria-valuetext')).toMatch(/^ε /)
   })
 
   it('keeps the exit lip working from the keyboard', () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 
 const REDUCE = '(prefers-reduced-motion: reduce)'
 
@@ -23,9 +23,17 @@ export function useAnimationFrames(ref: RefObject<Element | null>, onFrame: (sec
   const callback = useRef(onFrame)
   const elapsed = useRef(0)
 
-  useEffect(() => {
+  // Before paint, so a frame never runs the previous render's callback (stale geometry).
+  useLayoutEffect(() => {
     callback.current = onFrame
   })
+
+  // Turning motion off returns the drawing to its rest frame.
+  useEffect(() => {
+    if (!reduced) return
+    elapsed.current = 0
+    callback.current(0)
+  }, [reduced])
 
   useEffect(() => {
     const el = ref.current

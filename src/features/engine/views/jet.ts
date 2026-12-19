@@ -9,7 +9,7 @@
  * bulges between them. Cells get shorter and weaker downstream.
  */
 
-import { areaRatio, machFromPP0, pressureRatio, type ChokedNozzle, type FlowPoint } from '@/physics'
+import { areaRatio, machFromPP0, pressureRatio, SUMMERFIELD, type ChokedNozzle, type FlowPoint } from '@/physics'
 import { shockX, type Contour } from './nozzleGeometry'
 import type { PlumeKind } from './plume'
 
@@ -221,9 +221,6 @@ export interface JetOrigin extends JetPoint {
   readonly at: 'lip' | 'separation' | 'shock'
 }
 
-/** Summerfield: the flow separates where the wall pressure falls to this fraction of pa. */
-const SEPARATION = 0.4
-
 /** Where the jet leaves the nozzle wall: the exit lip, the separation point, or the normal shock. */
 export function jetOrigin(contour: Contour, n: ChokedNozzle, kind: PlumeKind, paPc: number, pcPa: number, gamma: number): JetOrigin {
   const shock = n.shock
@@ -232,7 +229,8 @@ export function jetOrigin(contour: Contour, n: ChokedNozzle, kind: PlumeKind, pa
     return { x: shockX(contour, shock.areaRatio), r, pPc: shock.p02P01 * pressureRatio(shock.mach2, gamma), p0Pc: shock.p02P01, at: 'shock' }
   }
   if (kind === 'separated') {
-    const pSep = SEPARATION * paPc
+    // Summerfield: the flow separates where the wall pressure falls to this fraction of pa.
+    const pSep = SUMMERFIELD * paPc
     const a = areaRatio(machAt(pSep, gamma), gamma)
     return { x: shockX(contour, a), r: Math.sqrt(a), pPc: pSep, p0Pc: 1, at: 'separation' }
   }

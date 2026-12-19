@@ -406,7 +406,7 @@ async function engineChecks(browser: Browser, base: string): Promise<void> {
   check(await p.getByText(/Ideal-nozzle results run a few percent above real engines/).isVisible(), 'ideal-nozzle note shown')
 
   // Exit lip: drag up raises ε, mid-drag the lip stays under the pointer (frozen scale).
-  await p.getByRole('img', { name: /Nozzle and plume/ }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await p.getByRole('group', { name: /Nozzle and plume/ }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const lip = await lipBox(p)
   await p.mouse.move(lip.x, lip.y)
   await p.mouse.down()
@@ -457,7 +457,7 @@ async function engineChecks(browser: Browser, base: string): Promise<void> {
 
   // Phone: the lip and its label stay inside the drawing.
   const phone = await openPage(browser, base, '/?calc=engine', 375, 'light')
-  const svg = await phone.page.getByRole('img', { name: /Nozzle and plume/ }).boundingBox()
+  const svg = await phone.page.getByRole('group', { name: /Nozzle and plume/ }).boundingBox()
   const plip = await lipBox(phone.page)
   check(svg !== null && plip.x < svg.x + svg.width - 40, 'lip handle and label fit the drawing at 375px')
   await phone.page.close()
@@ -571,6 +571,15 @@ async function flowViewChecks(browser: Browser, base: string): Promise<void> {
   await moving.page.waitForTimeout(300)
   check((await flowShape(moving.page))?.animating === false && (await motionSnapshot(moving.page)) === off, 'animation pauses off screen')
   await moving.page.close()
+
+  // Unchoked: no plume, but the subsonic flow in the nozzle still moves (nothing masks it).
+  const sub = await openPage(browser, base, '/?calc=engine&en.pc=1', 1280, 'light')
+  await sub.page.locator(FLOW_VIEW).scrollIntoViewIfNeeded()
+  const visibleDots = await sub.page.locator(`${FLOW_VIEW} [data-particles]`).evaluate((g) => g.closest('[mask]') === null && g.querySelectorAll('line').length > 0)
+  const u0 = await motionSnapshot(sub.page)
+  await sub.page.waitForTimeout(400)
+  check(visibleDots && (await motionSnapshot(sub.page)) !== u0, 'unchoked nozzle: particles are visible and moving')
+  await sub.page.close()
 
   for (const width of [1280, 375]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' })

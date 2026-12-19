@@ -96,7 +96,7 @@ export interface FlowPoint {
 /** |pe − pa| within this fraction of pa counts as ideally expanded. */
 const IDEAL_BAND = 0.03
 /** Summerfield criterion: separation is likely once pe falls below this fraction of pa. */
-const SUMMERFIELD = 0.4
+export const SUMMERFIELD = 0.4
 
 const POSITIVE: Range = { lo: 0, hi: Infinity, loInclusive: false, hiInclusive: true }
 const NON_NEGATIVE: Range = { lo: 0, hi: Infinity, loInclusive: true, hiInclusive: true }

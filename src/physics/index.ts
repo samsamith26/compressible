@@ -60,6 +60,7 @@ export {
   optimumAreaRatio,
   R_UNIVERSAL,
   solveNozzle,
+  SUMMERFIELD,
   type ChokedNozzle,
   type ExitFlow,
   type FlowPoint,

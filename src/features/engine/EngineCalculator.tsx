@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
 import { formatValue } from '@/lib/format'
-import { R_UNIVERSAL } from '@/physics'
 import { CalculatorLayout } from '@/components/CalculatorLayout'
 import { Panel } from '@/components/Panel'
 import { EngineInputs } from './inputs/EngineInputs'
@@ -11,6 +10,7 @@ import { AltitudeChart } from './views/AltitudeChart'
 import { EngineReadout } from './views/EngineReadout'
 import { EpsChart } from './views/EpsChart'
 import { flowModel } from './views/flowModel'
+import { stagnationSoundSpeed } from './views/flowMotion'
 import { NozzleFlowView } from './views/NozzleFlowView'
 import { OfSweepChart } from './views/OfSweepChart'
 import { plumeKind } from './views/plume'
@@ -80,7 +80,7 @@ export function EngineCalculator() {
             paPc={paPc}
             pcPa={setup.pcEffBar * 1e5}
             gamma={state.props.gamma}
-            a0={Math.sqrt(((state.props.gamma * R_UNIVERSAL) / state.props.mw) * state.props.tc * setup.cStarEfficiency ** 2)}
+            a0={stagnationSoundSpeed(state.props.gamma, state.props.mw, state.props.tc, setup.cStarEfficiency)}
             shade={e.shade}
             onEps={e.setAreaRatio}
             stale={stale}
