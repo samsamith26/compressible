@@ -95,7 +95,7 @@ describe('validation', () => {
   const cases: readonly (readonly [Partial<EngineText>, EngineField, string])[] = [
     [{ of: '' }, 'of', 'Enter a number for O/F'],
     [{ of: '0' }, 'of', 'O/F must be greater than 0'],
-    [{ of: '5' }, 'of', 'O/F must be between 1.5 and 3.5'],
+    [{ of: '5' }, 'of', 'O/F must be between 1.5 and 4.5'],
     [{ pc: '0' }, 'pc', 'pc must be greater than 0 and at most 1000 bar'],
     [{ pc: '500' }, 'pc', "pc must be between 1 and 400 bar (the CEA table's range)"],
     [{ throttle: '0' }, 'throttle', 'Throttle must be greater than 0 and at most 120 %'],

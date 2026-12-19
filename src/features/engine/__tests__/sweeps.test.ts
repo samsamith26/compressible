@@ -15,7 +15,7 @@ describe('ofSweep and peakOf', () => {
     if (points === null) throw new Error('expected a sweep')
     expect(points).toHaveLength(41)
     expect(points[0]?.of).toBe(1.5)
-    expect(points.at(-1)?.of).toBe(3.5)
+    expect(points.at(-1)?.of).toBe(4.5)
     const peak = peakOf(solve())
     if (peak === null) throw new Error('expected a peak')
     expect(peak.of).toBeGreaterThan(1.8)

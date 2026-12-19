@@ -30,6 +30,10 @@ G0 = 9.80665
 EPS_REF = 40.0
 PC_BAR = [1, 1.5, 2.5, 4, 6, 10, 15, 25, 40, 60, 100, 150, 250, 400]
 OF_POINTS = 21
+# Liquids run past stoichiometric into the oxidizer-rich side, to at least this multiple of CEA's
+# stoichiometric O/F, in whole steps of the base range's spacing (so every base node stays a node).
+# A hybrid is extended only if its base range stops short of stoichiometric.
+OX_RICH = 1.3
 
 # Reactants CEA's thermo library lacks.
 # HTPB (R45M-type repeat unit), MW ≈ 100.2, ΔHf ≈ −58 kJ/mol.
@@ -119,15 +123,19 @@ def bipropellant(p):
     (fuel, t_f, rho_f), (ox, t_o, rho_o) = p["fuel"], p["ox"]
     eng = Engine([fuel, ox], [t_f, t_o])
     fuel_w, ox_w = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+    stoich = eng.reac.chem_eq_ratio_to_of_ratio(ox_w, fuel_w, 1.0)
     lo, hi = p["of"]
-    ofs = [round(lo + (hi - lo) * i / (OF_POINTS - 1), 6) for i in range(OF_POINTS)]
+    step = (hi - lo) / (OF_POINTS - 1)
+    steps = OF_POINTS - 1
+    if not p.get("hybrid") or hi <= stoich:
+        steps = max(steps, math.ceil(round((OX_RICH * stoich - lo) / step, 9)))
+    ofs = [round(lo + step * i, 6) for i in range(steps + 1)]
     grid = {f: [] for f in FIELDS}
     for of in ofs:
         w = eng.reac.of_ratio_to_weights(ox_w, fuel_w, of)
         row = [eng.point(w, pc) for pc in PC_BAR]
         for f in FIELDS:
             grid[f].append([rounded(f, r[f]) for r in row])
-    stoich = eng.reac.chem_eq_ratio_to_of_ratio(ox_w, fuel_w, 1.0)
     bulk = [round((1 + of) / (of / rho_o + 1 / rho_f), 4) for of in ofs]
     entry = dict(
         id=p["id"],
@@ -189,7 +197,7 @@ def main():
     print(f"{APCP['name']}: done")
 
     grid = dict(
-        source=f"NASA CEA {cea.lib_version}, scripts/cea_engine_grid.py",
+        source=f"NASA CEA {cea.lib_version()}, scripts/cea_engine_grid.py",
         epsRef=EPS_REF,
         pc=PC_BAR,
         units=dict(pc="bar", tc="K", mw="kg/kmol", isp="s", rho="g/cm^3"),

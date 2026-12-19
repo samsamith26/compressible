@@ -39,8 +39,30 @@ describe('propellant table', () => {
     expect(propellantById('nope')).toBeUndefined()
     expect(EPS_REF).toBe(40)
     expect(PC_GRID_BAR).toEqual(grid.pc)
-    expect(ofRange(mustGet('lox-lh2'))).toEqual([3, 8])
+    expect(ofRange(mustGet('lox-lh2'))).toEqual([3, 10.5])
     expect(ofRange(mustGet('apcp'))).toBeNull()
+  })
+
+  it('runs each liquid past stoichiometric to about 1.3× stoichiometric', () => {
+    const ends: Record<string, number> = { 'lox-lh2': 10.5, 'lox-rp1': 4.5, 'lox-ch4': 5.25, 'n2o4-mmh': 3.3 }
+    for (const [id, hi] of Object.entries(ends)) {
+      const p = mustGet(id)
+      const range = ofRange(p)
+      const stoich = p.ofStoich ?? 0
+      const of = p.of ?? []
+      const step = (of[1] ?? 0) - (of[0] ?? 0)
+      expect(range?.[1]).toBe(hi)
+      expect(hi).toBeGreaterThanOrEqual(1.3 * stoich)
+      expect(hi).toBeLessThan(1.3 * stoich + step)
+      // Even spacing, so the base grid's round O/F values stay exact CEA nodes.
+      of.forEach((v, i) => expect(v).toBeCloseTo((of[0] ?? 0) + i * step, 9))
+    }
+  })
+
+  it('keeps the hybrid range, which already passes stoichiometric', () => {
+    const htpb = mustGet('n2o-htpb')
+    expect(ofRange(htpb)).toEqual([3, 10])
+    expect(10).toBeGreaterThan(htpb.ofStoich ?? Infinity)
   })
 
   it('reproduces every CEA grid point exactly', () => {
@@ -93,8 +115,8 @@ describe('propellant table', () => {
 
   it('rejects O/F and pc outside the grid with the field named', () => {
     const lh2 = mustGet('lox-lh2')
-    const of = chamberProperties(lh2, 9, 100, 'frozen')
-    expect(of.ok ? '' : of.error.message).toBe('O/F must be between 3 and 8')
+    const of = chamberProperties(lh2, 11, 100, 'frozen')
+    expect(of.ok ? '' : of.error.message).toBe('O/F must be between 3 and 10.5')
     const pc = chamberProperties(lh2, 6, 500, 'frozen')
     expect(pc.ok ? '' : pc.error.message).toBe('chamber pressure (bar) must be between 1 and 400')
   })
