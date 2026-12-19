@@ -50,3 +50,24 @@ export {
   type ObliqueSolution,
   type SolverInput,
 } from './solvers'
+export { ATMOSPHERE_MAX_KM, standardAtmosphere, type AtmosphereState } from './atmosphere'
+export { bilinear, locate, type Cell, type GridAxis } from './interpolate'
+export {
+  cStar,
+  divergenceFactor,
+  flowAtArea,
+  G0,
+  optimumAreaRatio,
+  R_UNIVERSAL,
+  solveNozzle,
+  SUMMERFIELD,
+  type ChokedNozzle,
+  type ExitFlow,
+  type FlowPoint,
+  type NormalShockInNozzle,
+  type NozzleGas,
+  type NozzleInput,
+  type NozzleRegime,
+  type NozzleSolution,
+  type UnchokedNozzle,
+} from './nozzle'

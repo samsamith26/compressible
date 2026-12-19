@@ -85,6 +85,49 @@ Field text is stored as typed, so invalid input round-trips with its error. (In 
 **Tests:** 780 (Vitest), with 100% coverage on `src/physics`, which is unchanged by the inlet. `npm run verify:ui` passes. It sweeps both inlet modes at 1280 and 375 px in light and dark, runs 12 ramp-series checks and 31 reflect and mode-switching checks (including reload, a θ drag into failure, the failed-shock explanation, and the cowl geometry at rest, mid-drag and at 375 px), and checks that every calculator tab is on screen.
 In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm run verify:ui`.
 
+**Phase 2, rocket engine tab (on `feat/rocket-engine`, PR open, awaiting review).** Spec `docs/superpowers/specs/2026-12-18-rocket-engine-design.md`, plan `docs/superpowers/plans/2026-12-18-rocket-engine.md`.
+
+| Path | Contents |
+|---|---|
+| `scripts/cea_engine_grid.py` | NASA CEA (pip `cea` 3.3.4) sweep over O/F × pc for six propellants; writes the JSON below plus a midpoint fixture |
+| `src/features/engine/data/cea-propellants.json` | Tc, MW, frozen and equilibrium γ, CEA vacuum Isp at ε 40, stoichiometric O/F, bulk density (85 kB, 32 kB gzipped) |
+| `src/physics/atmosphere.ts` | 1976 US Standard Atmosphere, 0–86 km |
+| `src/physics/interpolate.ts` | grid `locate` and `bilinear` (exact at nodes; log axes) |
+| `src/physics/nozzle.ts` | `cStar`, `divergenceFactor`, `optimumAreaRatio`, `flowAtArea`, `solveNozzle` (choked/unchoked, regimes, Summerfield, closed-form internal shock) |
+| `src/features/engine/` | `propellants.ts` (bilinear in O/F and ln pc), `text.ts` (field-attributed validation), `sweeps.ts`, `useEngine.ts`, `inputs/`, `views/` |
+
+- **Propellants:** LOX/LH2, LOX/RP-1, LOX/CH4, N2O4/MMH, N2O/HTPB (hybrid) and APCP (solid, no O/F). Grid: 14 pc values (1–400 bar) by evenly spaced O/F values. Outside the grid is an inline error, never extrapolated.
+  - **O/F ranges:**
+    - LOX/LH2 3–10.5 (31 points)
+    - LOX/RP-1 1.5–4.5 (31)
+    - LOX/CH4 2–5.25 (27)
+    - N2O4/MMH 1–3.3 (24)
+    - N2O/HTPB 3–10 (21)
+  - **Oxidizer-rich extension:** the liquids run past stoichiometric to at least 1.3 × CEA's stoichiometric O/F, in whole steps of the original spacing, so the original nodes are still exact. N2O/HTPB already passed stoichiometric (8.46), so it was not extended.
+  - **UI:** the O/F slider and both O/F charts shade the region past stoichiometric, with the note "Oxidizer-rich: lower Isp and very corrosive; main chambers run fuel-rich."
+- **Views:** readout (performance, exit, chamber gas, CEA comparison), regime sentence, one nozzle-and-plume drawing (below), pressure along the nozzle, sweeps (Isp/Tc vs O/F, thrust/Isp vs altitude, Isp vs ε) and a propellant comparison table. Lazy-loaded tab.
+- **Accuracy:** interpolation within 0.22 % of CEA at grid midpoints (55 points); app frozen vacuum Isp 0.8–2.5 % above CEA frozen; equilibrium mode (perfect gas at the chamber's equilibrium γ) −3.1 % to +5.4 % of CEA equilibrium. RS-25-like vacuum Isp is in the 450s, Merlin-like sea-level Isp 280–310 s. The UI says ideal results run high.
+- **URL keys:** `en.p`, `en.of`, `en.pc`, `en.thr`, `en.am` (eps/ae), `en.eps`, `en.ae`, `en.at`, `en.a`, `en.eta`, `en.x` (frozen/equilibrium), `en.tc` (override), `en.ctc`/`en.cg`/`en.cmw`/`en.crho` (custom), `en.amb` (alt/pa), `en.alt`, `en.pa`, `en.shade`.
+- **Nozzle and plume** (`views/NozzleFlowView.tsx`):
+  - **What it shows:** the real conical contour (to scale) and a schematic plume in one frame, shaded continuously by M, p/pc or T/Tc.
+  - **Where the jet starts:** at the lip, at the Summerfield separation point, or at an internal normal shock.
+  - **Pure models, all unit-tested:**
+    - `views/jet.ts` holds the continuous shock train, the boundary, fans, Mach disk and the flow along the jet.
+    - `views/flowPath.ts` holds the stations and particle transit times.
+    - `views/flowMotion.ts` holds the frame fit, the rippled edges, the particles and the noise tile.
+    - `views/ripple.ts` holds the travelling ripple.
+  - **Motion** comes from `src/hooks/useAnimationFrames.ts`. It runs only while the drawing is on screen, is static under reduced motion, and writes straight to the DOM each frame.
+  - **The exit lip** still drags and takes ↑/↓.
+- **Tests:** 950 (Vitest), 100 % coverage on `src/physics`. `npm run verify:ui` covers:
+  - **Pages:** engine, engine-shock, engine-vacuum, engine-separated and engine-under, at 1280 and 375 px in both themes.
+  - **Inputs:** lip drag and keys, pc errors, the unchoked notice and its clearing in vacuum, internal shock, altitude, and the solid's missing O/F field.
+  - **Nozzle-and-plume checks:**
+    - diamond lines connect and touch the boundary;
+    - each regime is drawn as expected, including ideal;
+    - motion runs on screen, pauses off screen and is static under reduced motion;
+    - the diamonds stand still;
+    - unchoked particles move.
+
 ## Decisions
 
 ### Made with the user
@@ -147,6 +190,32 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
   - **Narrow screens:** below 560 px, shock-angle labels are listed under the drawing.
   - **Chart widths** are measured before paint (`useElementWidth` uses `useLayoutEffect`).
 
+### Rocket engine
+- **Made with the user:** the propellant list, grid and file size, frozen γ by default, the custom HTPB and APCP definitions, and everything listed in the request.
+- **Made by Claude (open to change):**
+  - N2O(L) heat of formation 75.3 kJ/mol; HTPB C7.075H10.65O0.223N0.063 at −58 kJ/mol; APCP 68 % AP, 18 % Al, 14 % HTPB.
+  - APCP has no CEA frozen Isp (CEA's frozen expansion fails once liquid Al₂O₃ leaves its range), so its comparison shows equilibrium only.
+  - c* efficiency η is applied as an effective Tc = η²·Tc, so c*, ṁ and ve all scale consistently.
+  - "Ideal expansion" means pe within ±3 % of pa. Summerfield separation is flagged when pe < 0.4·pa (labelled approximate).
+  - Equilibrium mode is a perfect-gas expansion at the chamber's equilibrium γ, not a shifting-equilibrium expansion.
+  - Input limits: pc up to 1000 bar typed (the CEA grid then limits pc·throttle to 1–400 bar), throttle up to 120 %, ε 1–1000 (exit area At to 1000·At), half-angle 0–45°, η 50–100 %, Tc override and custom Tc 300–6000 K, custom γ up to 2, custom MW 1–200, ambient 0–200 kPa or 0–86 km.
+  - An unknown propellant id in the URL falls back to LOX/RP-1. Switching propellant keeps a typed O/F if it is in range, otherwise moves to the peak-Isp O/F.
+  - Switching ε ↔ exit area or altitude ↔ pressure carries the same engine across instead of resetting.
+  - The single-hue shading ramp moved from the inlet feature to `src/lib/sequential.ts`.
+  - Unchoked nozzles are drawn as subsonic throughout (a virtual sonic area below the throat).
+  - **Plume schematic:**
+    - **Mismatch strength** is s = |log10(pj/pa)|, where pj is the pressure where the jet starts (1 in vacuum).
+    - **Mach disk:** replaces the first crossing at s ≥ 0.3 when over-expanded (so every separated jet has one) and s ≥ 0.5 when under-expanded.
+    - **Cells:** each is 16 % shorter and 38 % weaker than the last. The first cell's length is about 1.3·rj·√(Mj² − 1), kept within 20–42 % of the plume length.
+    - **Pinch and bulge** scale with s^0.6.
+    - **Flow along the jet** is isentropic with a pressure that swings around pa and decays from cell to cell.
+  - **After an internal normal shock**, the jet starts at the shock (treated as shock-induced separation). The region between the jet and the wall is left unshaded as dead air.
+  - **Motion scale:**
+    - **Particles:** 3000 m/s crosses 30 % of the drawing's width per second, and speeds are proportional to the local velocity.
+    - **Ripples and texture** convect at 0.5·ve.
+    - **Crowding:** only every fourth particle shows in the slow chamber; the rest fade in through the converging section.
+  - **New `--shock` colour token:** shock lines over the blue shading use a lighter amber in light mode. The `--down` amber reads brown on the dark end of the ramp.
+
 ## Open issues
 1. ~~PR not merged~~: physics and UI are merged into `main`.
 2. ~~Branch policy undecided~~: code changes go through a feature branch and PR; docs-only changes may go directly to `main` (see Decisions).
@@ -173,11 +242,14 @@ In the cloud container run it as `CHROMIUM_PATH=/opt/pw-browsers/chromium npm ru
     - On first load the shaded regions glide briefly from the pre-font-load layout (CSS `d` transition); the geometry is right once settled.
     - The θ slider bottoms out at 0.5°, so a typed θ below that shows the slider at 0.5.
 
+12. **Engine bundle:** the lazy `EngineCalculator` chunk is 142.8 kB (54.6 kB gzipped), most of it the CEA table.
+13. **Deferred minors from the engine review:** the propellant comparison runs one solve per propellant on every engine change (memoized, but not in a worker); the lip drag duplicates the inlet's hand-rolled drag code; the text model and nozzle geometry were written before their tests rather than strictly test-first; the nozzle-and-plume view rebuilds its jet and motion models on every render (cheap, but not memoized), and the shock-train SVG paths are not memoized either.
+
 ## Next steps (in order)
 1. **Decisions for you:**
    - If you want ideas from `ui-local` (e.g. weak and strong solutions side by side, or the porthole views), port them deliberately; the branches are not meant to be merged.
 2. **Small follow-ups:** the remaining review cleanups in open issue 4; optional `prefers-color-scheme` change listener in `useTheme` (it follows the OS only at load); a "copy link" button next to the tabs (the URL already holds the state).
-3. **Phase 2 (later):** the nozzle simulator, built as `src/physics/nozzle.ts` plus `src/features/nozzle/`. It reuses `areaRatio`, `machFromAreaRatio`, `pressureRatio` and `normalShock`, and can reuse `RatioChart`'s axes, `JumpChart`, `useSearchParams` and the calculator layout. It should later offer perfect, frozen and equilibrium expansion on the same real-gas core (below).
+3. **Phase 2:** review and merge the rocket engine PR. Future work there: optional vehicle masses (dry and propellant) for burn time and Δv; a shifting-equilibrium expansion on the real-gas core (below).
 4. **Future work:** the real-gas modules (below).
 
 ## Future work: real-gas modules

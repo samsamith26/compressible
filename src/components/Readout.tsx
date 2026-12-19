@@ -39,7 +39,7 @@ export function Readout({ rows, stale }: ReadoutProps) {
                 {text}
               </span>
               {row.quantity.unit === undefined || row.value === null ? null : (
-                <span className="text-muted">{row.quantity.unit}</span>
+                <span className="text-muted">{row.quantity.unit === '°' ? '°' : `\u2009${row.quantity.unit}`}</span>
               )}
             </dd>
           </div>
